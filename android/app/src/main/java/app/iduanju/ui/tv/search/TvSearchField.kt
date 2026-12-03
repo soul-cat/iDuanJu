@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +30,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import app.iduanju.ui.theme.IdjThemeColors
 import app.iduanju.ui.tv.TvKey
@@ -69,10 +72,10 @@ fun SearchAutoSubmit(vm: TvSearchState, sources: List<app.iduanju.ui.tv.source.T
 fun SearchField(vm: TvSearchState, placeholder: String, onSubmit: () -> Unit) {
     val hooks = LocalTvHooks.current
     val keyboard = LocalSoftwareKeyboardController.current
-    hooks.skipDirectionKeys = vm.isEditing
+    hooks.isTextInputActive = vm.isEditing
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TvDimens.spaceMd)) {
         Box(Modifier.weight(1f)) {
-            if (vm.isEditing) TextField(vm, placeholder, keyboard, onClose = { vm.isEditing = false })
+            if (vm.isEditing) TextField(vm, placeholder, keyboard, onSubmit)
             else FieldButton(vm, placeholder) { vm.isEditing = true }
         }
         TvButton(key = SUBMIT_KEY, text = "搜索", onClick = { keyboard?.hide(); vm.isEditing = false; onSubmit() }, zone = SIDE_ZONE, nav = mapOf(TvKey.Direction.Up to FIELD_KEY))
@@ -94,7 +97,7 @@ private fun FieldButton(vm: TvSearchState, placeholder: String, onClick: () -> U
 }
 
 @Composable
-private fun TextField(vm: TvSearchState, placeholder: String, keyboard: androidx.compose.ui.platform.SoftwareKeyboardController?, onClose: () -> Unit) {
+private fun TextField(vm: TvSearchState, placeholder: String, keyboard: androidx.compose.ui.platform.SoftwareKeyboardController?, onSubmit: () -> Unit) {
     val c = IdjThemeColors
     val requester = remember { FocusRequester() }
     LaunchedEffect(Unit) { requester.requestFocus() }
@@ -103,12 +106,14 @@ private fun TextField(vm: TvSearchState, placeholder: String, keyboard: androidx
         onValueChange = { vm.query = it },
         modifier = Modifier.fillMaxWidth().height(36.dp).background(c.text, PillShape).border(1.dp, FieldBorder, PillShape).padding(horizontal = TvDimens.spaceLg)
             .focusRequester(requester).onFocusChanged { state ->
-                if (state.hasFocus) keyboard?.show() else onClose()
+                if (state.hasFocus) keyboard?.show()
             }
             .testTag(FIELD_KEY),
         textStyle = TextStyle(color = c.bg, fontSize = TvDimens.textBody),
         cursorBrush = SolidColor(c.bg),
         singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); vm.isEditing = false; onSubmit() }),
         decorationBox = { inner -> FieldDecoration(placeholder, vm.query.isEmpty(), inner) },
     )
 }

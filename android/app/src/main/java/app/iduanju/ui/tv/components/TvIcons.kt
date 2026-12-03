@@ -3,7 +3,6 @@ package app.iduanju.ui.tv.components
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Forward
-import androidx.compose.material.icons.automirrored.filled.KeyboardBackspace
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Bolt
@@ -71,7 +70,6 @@ enum class TvIcon(val vector: ImageVector) {
     Extension(Icons.Filled.Extension),
     Link(Icons.Filled.Link),
     File(Icons.Filled.FilePresent),
-    Backspace(Icons.AutoMirrored.Filled.KeyboardBackspace),
     Filter(Icons.Filled.FilterList),
     SkipNext(Icons.Filled.SkipNext),
     CloudUpload(Icons.Filled.CloudUpload),

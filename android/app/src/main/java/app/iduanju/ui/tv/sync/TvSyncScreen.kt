@@ -212,7 +212,7 @@ private fun SyncGroup(title: String, footer: String? = null, content: @Composabl
     }
 }
 
-/** 配置字段行：空时显示占位文字；填写后上方小字为字段名，下方为值（密码为掩码）。OK 打开屏幕键盘。 */
+/** 配置字段行：空时显示占位文字；填写后显示值（密码为掩码）。OK 打开系统输入法。 */
 @Composable
 private fun FieldRow(sync: WebDAVSync, field: SyncField, host: app.iduanju.ui.tv.components.TvOverlayHost) {
     val value = fieldValue(sync, field.name)

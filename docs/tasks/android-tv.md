@@ -70,7 +70,7 @@ app/src/main/java/app/iduanju/ui/tv/
   mine/TvLibraryScreens.kt       观看历史（history:row / remove / clear）、收藏（favorites:<sid> + 菜单）
   sources/TvSourcesScreen.kt     片源管理：健康卡、按类型分组、全开 / 全停、行内开关
   sync/TvSyncScreen.kt           WebDAV 同步：左栏状态 / 操作 / 最近合并，右栏配置
-  sync/TvTextEntry.kt            屏幕键盘弹层（text:key / text:shift / backspace / clear / done）
+  components/TvTextEntry.kt      系统输入法弹层（text:field / text:done / text:snippet）
   sync/TvSyncPresets.kt          快捷填充、字段定义
 
 app/src/main/java/app/iduanju/ui/home/HomeFeedState.kt   首页数据层 ViewModel（§7）
@@ -79,7 +79,8 @@ app/src/main/java/app/iduanju/ui/home/HomeFeedModel.kt   HomeFeedState 的模型
 app/src/debug/java/app/iduanju/debug/TvFixture.kt       Debug 夹具片源「本地样例」：固定榜单、详情、播放全部走本地彩条
 
 app/src/androidTest/java/app/iduanju/tv/TvMainPathTest.kt     对应 keyboard-flow.test.mjs
-app/src/androidTest/java/app/iduanju/tv/TvSyncFlowTest.kt     对应 sync-flow.test.mjs
+app/src/androidTest/java/app/iduanju/tv/TvSyncFlowTest.kt     WebDAV 系统输入法与同步流程
+app/src/androidTest/java/app/iduanju/tv/TvSystemInputTest.kt   搜索系统输入法、完成键与返回焦点
 app/src/androidTest/java/app/iduanju/tv/support/TvKeys.kt     performKeyInput 封装：pressUntil / assertSingleFocus
 app/src/androidTest/java/app/iduanju/tv/support/MockWebDav.kt MockWebServer Dispatcher：PROPFIND / MKCOL / GET / PUT + Basic 认证
 app/src/androidTest/java/app/iduanju/tv/support/TvLaunch.kt   createAndroidComposeRule<TvActivity> 启动与夹具准备
@@ -128,7 +129,7 @@ fun Modifier.tvFocus(
 | 我的 | `mine:continue:<sid>` `mine:continue:all` `mine:fav:<sid>` `mine:fav:all` `mine:row:webdav/export/restore/history/favorites/sources/update` | 「演示数据」分组不做 |
 | 历史 / 收藏 | `history:row:<sid>` `history:remove:<sid>` `history:clear` `history:empty:home` `favorites:<sid>` `favorites:empty:home` `confirm:cancel/ok` `menu:play/detail/remove` | 删除 / 清空后焦点落相邻项 |
 | 片源管理 | `sources:toggle:<id>` `sources:group:<kind>:on/off` `sources:speed` `sources:autonext` `sources:add:url` | Enter 切换且焦点不动 |
-| 同步 | `sync:now` `sync:test` `sync:push` `sync:pull` `sync:preset:jianguoyun/nas` `sync:field:<name>` `sync:auto` `sync:clear` `sync:pulled:<sid>` `text:key:<c>` `text:shift` `text:backspace` `text:clear` `text:done` `text:snippet:<i>` | 两栏 catch-all，左右跨栏回上次位置；「最近一次从云端合并」Enter 续播 |
+| 同步 | `sync:now` `sync:test` `sync:push` `sync:pull` `sync:preset:jianguoyun/nas` `sync:field:<name>` `sync:auto` `sync:clear` `sync:pulled:<sid>` `text:field` `text:done` `text:snippet:<i>` | 两栏 catch-all，左右跨栏回上次位置；「最近一次从云端合并」Enter 续播 |
 
 ## 6. 视觉规格落地
 
@@ -166,7 +167,8 @@ class HomeFeedState : ViewModel() {
 ## 8. 测试策略
 
 - `TvMainPathTest`（对应 keyboard-flow）：找剧 → 选集 → 播放 → 返回 → 续看 → 逐级返回 → 首页继续观看。断言与原型逐步对应：`assertIsFocused()`、主按钮文案、进度 `> 3s`、续播到记录位置（容差 1.5s）、返回后回到那一集、再返回回到找剧原卡片、再返回落到 `rail:discover`。
-- `TvSyncFlowTest`（对应 sync-flow）：我的 → WebDAV（未配置）→ 快捷填充 → 屏幕键盘填账号密码 → 测试并保存（`WebDAV 连接正常`）→ 双向同步（`双向合并完成`）→ `sync:pulled:<sid>` 出现 → Enter 续播到对端位置 → 返回恢复焦点 → 仅上传后云端拿到电视进度 → 开启自动同步 → 返回「我的」落在 `mine:row:webdav`。
+- `TvSyncFlowTest`：我的 → WebDAV（未配置）→ 快捷填充 → 系统输入法填账号密码并返回原字段 → 测试并保存（`WebDAV 连接正常`）→ 双向同步（`双向合并完成`）→ `sync:pulled:<sid>` 出现 → Enter 续播到对端位置 → 返回恢复焦点 → 仅上传后云端拿到电视进度 → 开启自动同步 → 返回「我的」落在 `mine:row:webdav`。
+- `TvSystemInputTest`：搜索不提供自绘键盘；遥控器 OK 调起系统输入法，输入法搜索键提交并恢复字段焦点，再次编辑后按返回仍保留查询并恢复字段焦点。文字输入不复刻原型的逐字选字符流程。
 - WebDAV：OkHttp `MockWebServer`（`androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")`）在插桩进程内，`Dispatcher` 处理 `PROPFIND`(Depth 0) / `MKCOL` / `GET` / `PUT`，校验 `Authorization: Basic`，`sync.idjbackup` 存内存；初始文件用 `AppBackup.encodeArchive` + 便携 JSON（`progress` 中带「另一台设备」的进度）生成；`@After` 关闭。
 - 测试数据：debug 夹具 `TvFixture`——无任何已安装片源时，首页 / 搜索 / 找剧提供「本地样例」片源（sid `ui-tv-1…8`，固定榜单与筛选维度），详情由夹具生成（48 集），播放走 `PlayerSession` 已有的本地彩条分支（把 fixture 判定扩为 `ui-color-bars` 或 `ui-tv-` 前缀）。不依赖线上片源。
 - 每个里程碑：`./gradlew :app:assembleDebug`、`./gradlew :core:test`、`./gradlew :app:connectedDebugAndroidTest`（手机端原有测试全部通过）、`adb shell input keyevent` 走查 §4、截图与原型并排。
@@ -181,7 +183,7 @@ class HomeFeedState : ViewModel() {
 | M3 | `HomeFeedState` 抽取 + 电视首页 | `feat(tv): 抽出 HomeFeedState 并实现电视首页` |
 | M4 | 搜索页 | `feat(tv): 实现搜索页与秒选片源` |
 | M5 | 我的 / 历史 / 收藏 / 片源管理 | `feat(tv): 实现我的、观看历史、收藏与片源管理` |
-| M6 | 同步页 / 屏幕键盘 / 自动同步 / 接着看 + `TvSyncFlowTest` | `feat(tv): 实现 WebDAV 多端同步与屏幕键盘` |
+| M6 | 同步页 / 系统输入法 / 自动同步 / 接着看 + `TvSyncFlowTest` | `feat(tv): 实现 WebDAV 多端同步与系统输入` |
 
 ## 10. 已知差异（实现时照开发说明执行）
 
@@ -197,7 +199,7 @@ class HomeFeedState : ViewModel() {
 - 焦点引擎按计划落在 `focus/`（`TvFocusable` / `TvFocusRegistry` / `TvFocusEngine` / `TvScopes` / `TvMemory`），页面容器 `TvPage`、页面骨架 `TvPageShell` 也放在 `focus/`，没有单独的 `TvFocusHost.kt`：根节点按键分发 `TvKeyDispatcher` 与 CompositionLocal 都在 `TvScopes.kt`。
 - `HomeFeedState` 的边界：`HomeFeedModel.kt` 承接原 `HomeScreen.kt` 的页面列表（`homePages` / `allManageableHomePages` / `homeTopBarEntries`）与插件子榜（`buildPluginSubTabs` / `PluginEditorialCache`）；`HomeFeedState`（ViewModel）对外提供页面、子榜、选中子榜、插件首页引导与榜单加载。手机端只把 `PluginEditorialPage.bootstrap()` 改为调用 `feed.bootstrap()`，其余组合逻辑不动。
 - 电视首页不承载的页面：频道工作台、漫画、小说（§1 不做）；采集站 / 黄果首页在电视端给出提示并引导到找剧 / 搜索（它们的货架数据不在 `BoardSpec` 体系内）。
-- 搜索页的输入：系统输入法通过 `BasicTextField` + `SoftwareKeyboardController`；模拟器的 LatinIME 在电视镜像上不弹出，因此额外提供「屏幕键盘」入口（英文与数字）作为兜底，中文仍依赖系统输入法。
+- 搜索、WebDAV 配置与网址添加统一通过 `BasicTextField` + `SoftwareKeyboardController` 使用系统输入法，不提供自绘键盘或逐字选字符兜底；快捷填充、快捷片段和密码遮蔽保留。
 - 同步页的「演示」「模拟 iPhone 观看新进度」「导出完整备份下载」是原型演示专用，电视端不做；`AppBackup.restore` 的 `RestoreSummary` 增加 `pulled` 字段带出本次拉下来的进度，`WebDAVSync.lastPulled` 暴露给同步页。
 - 片源管理在夹具环境（无插件）下分组列表为空，只剩「添加片源」与「播放设置」；按类型分组与全开 / 全停逻辑已实现，但只在装有插件时可见。
 

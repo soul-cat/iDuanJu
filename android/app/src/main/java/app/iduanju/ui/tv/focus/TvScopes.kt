@@ -61,8 +61,8 @@ fun TvPageBack(handler: () -> Boolean) {
 class TvKeyHooks {
     var pageKeys: ((KeyEvent) -> Boolean)? = null
     var pageBack: (() -> Boolean)? = null
-    /** 系统输入法打开时为 true：方向键交给输入框与输入法，不走焦点引擎（搜索页输入时使用）。 */
-    var skipDirectionKeys: Boolean = false
+    /** 系统输入法打开时为 true：方向键与 OK/Enter 完整事件序列交给输入框和输入法。 */
+    var isTextInputActive: Boolean = false
 }
 
 /** 根节点的按键分发：弹层 → 页面 → 焦点移动 / OK → 返回。 */
@@ -76,6 +76,7 @@ class TvKeyDispatcher(
     /** 预览阶段处理按键；返回 true 表示已消费。非 KeyDown 的事件只要认识就一并吞掉，避免系统二次触发。 */
     fun preview(event: KeyEvent, onBack: () -> Unit): Boolean {
         val key = TvKeys.from(event) ?: return false
+        if (hooks.isTextInputActive && (key is TvKey.Move || key == TvKey.Ok)) return false
         if (!TvKeys.isKeyDown(event)) return true
         if (overlayKeys()?.invoke(event) == true) return true
         if (hooks.pageKeys?.invoke(event) == true) return true
@@ -89,7 +90,7 @@ class TvKeyDispatcher(
 
     /** 焦点在可聚焦节点上时，方向键一律由引擎处理：行尾没有可达目标就停在原地（§4 第 3 条），不交给 Compose 默认搜索。 */
     private fun move(key: TvKey.Move): Boolean {
-        if (hooks.skipDirectionKeys) return false
+        if (hooks.isTextInputActive) return false
         val fromRail = key.direction == TvKey.Direction.Right && registry.current?.catchAll === RAIL_CATCH_ALL
         if (fromRail) return focusContent()
         val moved = TvFocusEngine.move(registry, key.direction)

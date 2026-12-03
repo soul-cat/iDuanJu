@@ -137,7 +137,7 @@ private fun SourceRow(p: PluginStore.Installed, kind: String, toast: app.iduanju
         trailing = { TvToggleSwitch(p.enabled) })
 }
 
-/** 添加片源：电视上没有文件管理器，用屏幕键盘输入网址下载插件包。 */
+/** 添加片源：电视上没有文件管理器，用系统输入法输入网址下载插件包。 */
 @Composable
 private fun AddSection(host: app.iduanju.ui.tv.components.TvOverlayHost, onInstall: (String) -> Unit) {
     val spec = app.iduanju.ui.tv.components.TvTextEntrySpec(title = "从网址添加片源", placeholder = "插件包或订阅的 http(s) 地址", snippets = listOf("https://", "http://"), onSubmit = onInstall)

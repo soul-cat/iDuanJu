@@ -12,7 +12,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -23,13 +22,9 @@ import app.iduanju.ui.tv.TvKey
 import app.iduanju.ui.tv.TvRoutes
 import app.iduanju.ui.tv.TvKeys
 import app.iduanju.ui.tv.components.LocalTvOverlayHost
-import app.iduanju.ui.tv.components.TvIcon
-import app.iduanju.ui.tv.components.TvIconView
-import app.iduanju.ui.tv.components.TvButton
-import app.iduanju.ui.tv.components.openTextEntry
-import app.iduanju.ui.tv.components.TvTextEntrySpec
 import app.iduanju.ui.tv.focus.LocalTvCatchAll
 import app.iduanju.ui.tv.focus.LocalTvHooks
+import app.iduanju.ui.tv.focus.LocalTvRegistry
 import app.iduanju.ui.tv.focus.LocalTvNavigate
 import app.iduanju.ui.tv.focus.TvPage
 import app.iduanju.ui.tv.focus.TvPageKeys
@@ -70,25 +65,10 @@ private fun SearchSide(vm: TvSearchState, sources: List<TvSource>, onSubmit: () 
     CompositionLocalProvider(LocalTvCatchAll provides SEARCH_SIDE) {
         Column(Modifier.width(SIDE_WIDTH_DP.dp)) {
             SearchField(vm, placeholderFor(vm.activeSource(sources), sources.size), onSubmit)
-            Text("OK 调起系统输入法 · 输入时实时搜索；没有输入法时用屏幕键盘输入英文与数字", color = IdjThemeColors.text.copy(alpha = 0.64f), fontSize = TvDimens.textSmall, modifier = Modifier.padding(top = TvDimens.spaceSm))
-            ScreenKeyboardButton(vm, sources)
+            Text("OK 调起系统输入法 · 输入时实时搜索", color = IdjThemeColors.text.copy(alpha = 0.64f), fontSize = TvDimens.textSmall, modifier = Modifier.padding(top = TvDimens.spaceSm))
             SearchSuggestions(vm) { vm.query = it }
         }
     }
-}
-
-/** 系统输入法不可用时的兜底：屏幕键盘（英文与数字），完成后立即搜索。 */
-@Composable
-private fun ScreenKeyboardButton(vm: TvSearchState, sources: List<TvSource>) {
-    val host = LocalTvOverlayHost.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val onClick = {
-        openTextEntry(host, TvTextEntrySpec(title = "搜索", value = vm.query, placeholder = "输入英文或数字关键词") { text ->
-            vm.query = text
-            scope.launch { vm.search(sources) }
-        })
-    }
-    TvButton("search:keyboard", "屏幕键盘", onClick, zone = "search:side", icon = { TvIconView(TvIcon.Grid, tint = IdjThemeColors.secondary) })
 }
 
 @Composable
@@ -117,17 +97,20 @@ private fun confirmClearHistory(host: app.iduanju.ui.tv.components.TvOverlayHost
 @Composable
 private fun SearchEditingKeys(vm: TvSearchState) {
     val hooks = LocalTvHooks.current
+    val registry = LocalTvRegistry.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val focusManager = LocalFocusManager.current
-    hooks.skipDirectionKeys = vm.isEditing
+    hooks.isTextInputActive = vm.isEditing
     TvPageKeys { event ->
         if (!vm.isEditing || TvKeys.from(event) != TvKey.Back || !TvKeys.isKeyDown(event)) return@TvPageKeys false
         vm.isEditing = false
         keyboard?.hide()
-        focusManager.clearFocus()
         true
     }
-    LaunchedEffect(vm.isEditing) { if (!vm.isEditing) { keyboard?.hide(); focusManager.clearFocus() } }
+    LaunchedEffect(vm.isEditing) {
+        if (vm.isEditing) return@LaunchedEffect
+        keyboard?.hide()
+        registry.requestFocus(FIELD_KEY)
+    }
 }
 
 /** 原版占位：选定片源时为「搜索 X（共 N 个片源）」。 */

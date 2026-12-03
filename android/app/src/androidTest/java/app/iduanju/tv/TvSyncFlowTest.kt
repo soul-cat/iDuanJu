@@ -3,6 +3,9 @@ package app.iduanju.tv
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.iduanju.IdjApp
 import app.iduanju.data.AppBackup
@@ -78,7 +81,7 @@ class TvSyncFlowTest {
     @Test
     fun syncFlow() {
         step("从「我的」进入 WebDAV 多端同步，状态为未配置") { enterSyncPage() }
-        step("快捷填充地址，用屏幕键盘填账号与密码") { configureCredentials() }
+        step("快捷填充地址，用系统输入法填账号与密码") { configureCredentials() }
         step("测试并保存，再立即双向同步，拉到另一台设备的进度") { testAndSync() }
         step("从合并记录直接续播：电视接着另一台设备的进度看") { resumeFromPulled() }
         step("返回同步页焦点恢复到那条合并记录，进度改由电视记录") { backRestoresFocus() }
@@ -99,26 +102,26 @@ class TvSyncFlowTest {
     private fun configureCredentials() {
         ui.press(Key.DirectionCenter)
         waitForToast("坚果云")
-        // 快捷填充写入的是坚果云地址；测试把地址改成进程内模拟服务器，账号与密码仍用屏幕键盘逐字输入
+        // 快捷填充写入的是坚果云地址；测试把地址改成进程内模拟服务器，账号与密码通过系统输入字段填写
         sync.serverURL = dav.start()
         sync.saveConfig()
         ui.navigateTo("sync:field:username")
         ui.press(Key.DirectionCenter)
-        typeWithKeyboard(USERNAME)
+        typeWithKeyboard(USERNAME, "sync:field:username")
         ui.navigateTo("sync:field:password")
         ui.press(Key.DirectionCenter)
-        typeWithKeyboard(PASSWORD)
+        typeWithKeyboard(PASSWORD, "sync:field:password")
         assertEquals(USERNAME, sync.username)
         assertEquals(PASSWORD, sync.password)
         assertEquals(dav.server.url("/dav/").toString(), sync.serverURL)
     }
 
-    /** 逐字用屏幕键盘输入，最后按「完成」。 */
-    private fun typeWithKeyboard(text: String) {
-        text.forEach { ch -> ui.navigateTo("text:key:$ch"); ui.press(Key.DirectionCenter) }
-        ui.navigateTo("text:done")
+    /** OK 调起系统输入法，通过标准文本输入语义填写并执行输入法完成键。 */
+    private fun typeWithKeyboard(text: String, returnKey: String) {
         ui.press(Key.DirectionCenter)
-        ui.waitUntil(SYNC_TIMEOUT_MS) { ui.focusedTag()?.startsWith("sync:") == true }
+        ui.onNodeWithTag("text:field").performTextInput(text)
+        ui.onNodeWithTag("text:field").performImeAction()
+        ui.waitUntil(SYNC_TIMEOUT_MS) { ui.focusedTag() == returnKey }
     }
 
     private fun testAndSync() {

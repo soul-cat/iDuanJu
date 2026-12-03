@@ -12,7 +12,7 @@
   - 模拟云端 `js/data/sync-engine.js`；
   - 拼音首字母搜索（见 §8 第 3 条）。
 - 原型代码不要改。对原型有疑问的，写进最终报告。
-- 原型测试 `node --test 'prototypes/android-tv/tests/*.test.mjs'` 描述的行为，就是电视端插桩测试要复刻的行为（§6）。
+- 原型测试 `node --test 'prototypes/android-tv/tests/*.test.mjs'` 描述的行为，就是电视端插桩测试要复刻的行为（§6）；文字输入除外，统一验证系统输入法，不复刻逐字选字符。
 
 ## 1. 范围
 
@@ -37,7 +37,7 @@
 - 货架的「全部」放在行尾，作为最后一张卡片。
 - 简介用弹层显示全文。
 - 同步页有「最近一次从云端合并 · 接着看」。
-- 屏幕键盘。
+- 所有文字输入统一使用系统输入法，不做自绘键盘。
 
 ## 2. 已定的技术决策
 
@@ -79,7 +79,7 @@
 | 播放 | `js/screens/player*.js` | `PlayerScreen.kt`、`PlayerSession.kt`、`PlayerChrome.kt`、`PlayerPanels.kt` | 按键规则见 §4；面板有选集、倍速、画质与线路、收藏 |
 | 我的 / 历史 / 收藏 | `js/screens/mine.js`、`library.js` | `ui/profile/ProfileScreen.kt`、`ui/library/LibraryListScreen.kt` | 历史可删除、可清空（需确认）；收藏按 Enter 弹出 立即播放 / 查看详情 / 移出收藏 |
 | 片源管理 | `js/screens/sources*.js` | `ui/profile/PluginsScreen.kt`、`SourcesScreen.kt`、`PluginStore.setEnabled` / `setEnabledBatch` / `install` | 按类型分组，支持全开 / 全停；行内开关，按 Enter 切换且焦点不动 |
-| 多端同步 | `js/screens/sync.js`、`js/ui/text-entry.js` | `ui/profile/WebDAVSyncScreen.kt`、`data/WebDAVSync.kt`；入口在 `ProfileScreen.kt:195-218` | 两栏布局；屏幕键盘填写配置；电视端也要接入自动同步：启动时，以及切到后台时 |
+| 多端同步 | `js/screens/sync.js`、`js/ui/text-entry.js` | `ui/profile/WebDAVSyncScreen.kt`、`data/WebDAVSync.kt`；入口在 `ProfileScreen.kt:195-218` | 两栏布局；系统输入法填写配置；电视端也要接入自动同步：启动时，以及切到后台时 |
 
 ## 4. 交互契约
 
@@ -93,7 +93,7 @@
 3. 在行尾按右键不会跳到别的行。只有纵向上与当前元素有重叠的目标，才能横向到达。
 4. 侧栏只能从左边进入，进入时落在当前 Tab 上；在侧栏内上下移动不会越界；按右键回到内容区上次的位置。
 5. 已经横向滚出屏幕的卡片，不参与上下移动的落点计算。
-6. 搜索页的屏幕键盘与右栏、同步页的左右两栏，都可以用左右键跨栏，并回到另一栏上次停留的位置。
+6. 搜索页的左栏与右栏、同步页的左右两栏，都可以用左右键跨栏，并回到另一栏上次停留的位置。
 
 **返回**
 
@@ -160,7 +160,7 @@ avdmanager create avd -n tv34 -k "system-images;android-34;android-tv;arm64-v8a"
 adb shell input keyevent KEYCODE_DPAD_DOWN   # 手动走查：DPAD_* / DPAD_CENTER / BACK
 ```
 
-- **testTag 一律用原型的焦点 key**，例如 `detail:play`、`detail:ep:3`、`player:seek`、`sync:now`、`rail:discover`。插桩测试用 `createAndroidComposeRule<TvActivity>()`，配合 `performKeyInput { pressKey(Key.DirectionDown) }` 发方向键，再用 `assertIsFocused()` 断言，测试结构与原型测试一一对应：
+- **testTag 沿用原型的焦点 key**，例如 `detail:play`、`detail:ep:3`、`player:seek`、`sync:now`、`rail:discover`；系统输入字段使用 `text:field` / `search:field`。插桩测试用 `createAndroidComposeRule<TvActivity>()`，配合 `performKeyInput { pressKey(Key.DirectionDown) }` 发方向键，再用 `focusedTag()` 断言，测试结构与原型测试一一对应：
   - `TvMainPathTest`：对应 `keyboard-flow.test.mjs`。路径是 找剧 → 选集 → 播放 → 返回 → 续看，要断言返回后焦点回到那一集、续播秒数正确、逐级返回到找剧里原来那张卡。
   - `TvSyncFlowTest`：对应 `sync-flow.test.mjs`。**不使用 Docker**：WebDAV 服务器用 OkHttp `MockWebServer`（`androidTestImplementation`，版本与工程里的 OkHttp 一致）在插桩测试进程内模拟。
     - 用 Dispatcher 处理 `PROPFIND` / `MKCOL` / `GET` / `PUT`，`sync.idjbackup` 存在内存里，并校验 Basic 认证；
@@ -181,18 +181,18 @@ adb shell input keyevent KEYCODE_DPAD_DOWN   # 手动走查：DPAD_* / DPAD_CENT
 | M3 首页 | 抽出 `HomeFeedState`，实现电视首页 | 手机端 `HomeHeroLayoutTest` 等原有测试全部通过；电视首页与原型一致 |
 | M4 搜索 | 搜索页、秒选片源、历史与发现 | 输入、结果、返回时保留输入内容 |
 | M5 我的 | 我的、历史、收藏、片源管理 | 删除 / 清空 / 开关后焦点落在相邻项；停用的片源在首页、搜索、找剧同步隐藏 |
-| M6 同步 | 同步页、屏幕键盘、自动同步、「接着看」 | `TvSyncFlowTest` 通过 |
+| M6 同步 | 同步页、系统输入法、自动同步、「接着看」 | `TvSyncFlowTest` 通过 |
 
 ## 8. 已定的产品决定
 
 以下决定已经确认，照此实现：
 
 1. **来源设备标注：第一版不做。** 原型会在继续观看上标「来自 iPhone」，但 `WatchProgress` 没有设备字段，加字段要改 `.idjbackup` 的跨端格式，iOS 也得跟着改。所以不改格式，也不显示「来自 iPhone」。
-2. **WebDAV 配置输入：沿用原型的屏幕键盘。** 保留快捷填充与快捷片段。不做扫码传配置。
+2. **WebDAV 配置输入：统一使用系统输入法。** 保留快捷填充与快捷片段，不做自绘键盘，不做扫码传配置。
 3. **搜索的中文输入：用系统输入法加联想。**
    - 原型的拼音首字母匹配只对演示数据有效，真实插件的 `search` 接收中文关键词。
    - 做法：搜索框获得焦点后按 OK，调起系统输入法；输入过程中用 `PluginVideo.suggestions` 给出联想；历史、搜索发现、秒选片源都沿用原型。
-   - 原型里的 A–Z 屏幕键盘不做。最终报告里要说明这一处与原型的差异。
+   - 原型里的 A–Z 自绘键盘不做，所有文字输入统一调系统输入法。
 4. **TG 文件夹与频道工作台：只读展示。** 电视首页照常显示文件夹 Tab 与成员条，但不提供编辑、排序、隐私锁这些操作。
 5. **在首页按返回：再按一次退出。** 第一次按返回提示「再按一次返回键退出」，2 秒内再按一次才退出应用。
 
