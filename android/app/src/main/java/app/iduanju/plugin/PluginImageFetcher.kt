@@ -25,7 +25,7 @@ class PluginImageFetcher(private val ref: String, private val options: Options) 
     override suspend fun fetch(): FetchResult {
         val r = PluginMedia.parse(ref) ?: error("图片地址无效")
         val policy = IdjApp.instance.plugins.mediaPolicy(r.plugin) ?: error("插件未启用")
-        fun check(u: okhttp3.HttpUrl) { if ((u.scheme != "https" && u.scheme != "http") || !policy.allows(u.host) || NetGuard.isIPLiteral(u.host) || NetGuard.resolvesToBlocked(u.host)) error("图片域名未授权：${u.host}") }
+        fun check(u: okhttp3.HttpUrl) { if ((u.scheme != "https" && u.scheme != "http") || u.encodedUsername.isNotEmpty() || u.encodedPassword.isNotEmpty() || !policy.allows(u.host) || NetGuard.isIPLiteral(u.host) || NetGuard.resolvesToBlocked(u.host)) error("图片域名未授权：${u.host}") }
         var url = r.url.toHttpUrlOrNull() ?: error("图片地址无效")
         var bytes: ByteArray? = null
         for (hop in 0..5) {
@@ -37,7 +37,7 @@ class PluginImageFetcher(private val ref: String, private val options: Options) 
                 try {
                     val b = okhttp3.Request.Builder().url(url)
                         .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
-                        .header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+                        .header("Accept", if (android.os.Build.VERSION.SDK_INT < 31) "image/webp,image/jpeg,image/png,image/*;q=0.8" else "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
                     r.headers.forEach { (k, v) -> if (k.lowercase() in app.iduanju.core.plugin.PluginOut.allowedHeaders) b.header(k, v) }
                     var challenge = false
                     http.newCall(b.build()).execute().use { resp ->
@@ -46,9 +46,12 @@ class PluginImageFetcher(private val ref: String, private val options: Options) 
                             return@use
                         }
                         if (!resp.isSuccessful) error("图片 HTTP ${resp.code} · ${url.host}")
-                        val len = resp.body?.contentLength() ?: -1
-                        if (len > 30L shl 20) error("图片太大")
-                        val data = resp.body?.bytes() ?: error("图片响应为空")
+                        val body = resp.body ?: error("图片响应为空")
+                        if (body.contentLength() > MAX_IMAGE_BYTES) error("图片太大")
+                        val source = body.source()
+                        // Also cap chunked and transparently decompressed responses.
+                        if (source.request(MAX_IMAGE_BYTES + 1)) error("图片太大")
+                        val data = source.readByteArray()
                         val type = resp.header("Content-Type").orEmpty().lowercase()
                         val head = data.take(64).toByteArray().toString(Charsets.UTF_8).lowercase()
                         challenge = type.contains("text/html") || head.contains("<!doctype") || head.contains("<html")
@@ -110,6 +113,7 @@ class PluginImageFetcher(private val ref: String, private val options: Options) 
     }
 
     companion object {
+        private const val MAX_IMAGE_BYTES = 30L * 1024 * 1024
         private val http = okhttp3.OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).cookieJar(okhttp3.CookieJar.NO_COOKIES)
             .callTimeout(20, TimeUnit.SECONDS).build()
     }

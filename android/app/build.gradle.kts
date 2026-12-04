@@ -22,7 +22,8 @@ android {
         applicationId = "app.iduanju"
         minSdk = MIN_SDK_VERSION
         targetSdk = 35
-        versionCode = 111
+        // The separately distributed 1.5.10 build used 1510 for this applicationId.
+        versionCode = 1511
         versionName = "1.0.11-android"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Chaquopy requires an explicit ABI list (each one costs about 17 MB): ARM by default, emulators with
@@ -49,7 +50,8 @@ android {
     }
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = providers.gradleProperty("idj.shrinkRelease").orNull == "true"
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-tv.pro")
             signingConfig = signingConfigs.getByName(if (hasDistributionKeystore) "distribution" else "debug")
         }
         debug {

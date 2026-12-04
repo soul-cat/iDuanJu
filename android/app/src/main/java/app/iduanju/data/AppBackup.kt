@@ -831,9 +831,9 @@ object AppBackup {
             obj
         }
 
-        // 7. Reload all live stores on Main thread and merge portable payload (handles iOS -> Android & Android -> Android sync!).
+        // 7. Prepare plugin metadata on IO, then publish it before merging the remaining live stores on Main.
+        app.plugins.reloadFromDisk()
         withContext(Dispatchers.Main.immediate) {
-            app.plugins.reloadFromDisk()
             app.pluginAccounts.reloadFromPrefs()
             app.cms.reloadFromPrefs()
             app.library.reloadFromPrefs()

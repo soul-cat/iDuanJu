@@ -19,6 +19,8 @@ class TvOverlaySpec(
     val variant: TvOverlayVariant = TvOverlayVariant.Side,
     /** 打开后首先聚焦的 key；为 null 时聚焦第一个可聚焦元素。 */
     val autofocusKey: String? = null,
+    /** Draw directly over live video instead of recording a full-window transition layer. */
+    val animateTransitions: Boolean = true,
     val content: @androidx.compose.runtime.Composable () -> Unit,
 )
 
@@ -51,12 +53,20 @@ class TvOverlayHost(private val registry: TvFocusRegistry) {
     private val stack = mutableStateListOf<TvOverlay>()
     /** 弹层打开前页面的分区记忆，关闭后挂回去。 */
     private var pageMemoryZones: MutableMap<String, String> = LinkedHashMap()
+    internal var lastClosed: TvOverlay? by mutableStateOf(null)
+        private set
+
+    internal fun clearClosed(layer: TvOverlay) {
+        if (lastClosed === layer) lastClosed = null
+    }
+
     val top: TvOverlay? get() = stack.lastOrNull()
     val isShowing: Boolean get() = stack.isNotEmpty()
 
     fun open(spec: TvOverlaySpec): TvOverlay {
         val layer = TvOverlay(spec, TvFocusScope(), registry.currentKey)
         pageMemoryZones = registry.zoneMemory
+        lastClosed = null
         stack.add(layer)
         registry.activeScope = layer.scope
         registry.zoneMemory = LinkedHashMap()
@@ -66,6 +76,7 @@ class TvOverlayHost(private val registry: TvFocusRegistry) {
     fun close(layer: TvOverlay) {
         if (!stack.remove(layer)) return
         if (stack.isEmpty()) {
+            lastClosed = layer.takeIf { it.spec.animateTransitions }
             registry.activeScope = registry.pageScope
             registry.zoneMemory = pageMemoryZones
         } else {

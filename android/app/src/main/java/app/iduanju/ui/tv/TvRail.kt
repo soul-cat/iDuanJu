@@ -1,7 +1,10 @@
 package app.iduanju.ui.tv
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -93,7 +96,7 @@ private fun RailBody(currentTab: String, onSelect: (String) -> Unit) {
     val c = IdjThemeColors
     val shape = RoundedCornerShape(50)
     Column(
-        Modifier.width(TvDimens.railWidth).background(Color(0xE60E0E12), shape).border(1.dp, Color.White.copy(alpha = 0.1f), shape)
+        Modifier.width(TvDimens.railWidth).background(Color(0xE60E0E12), shape)
             .padding(vertical = TvDimens.spaceLg),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(TvDimens.spaceLg),
@@ -110,14 +113,18 @@ private fun RailBody(currentTab: String, onSelect: (String) -> Unit) {
 @Composable
 private fun RailItem(tab: RailTab, isCurrent: Boolean, onSelect: (String) -> Unit) {
     val key = railKey(tab.route)
-    val focus = tvFocus(key = key, onClick = { onSelect(tab.route) }, shape = RoundedCornerShape(TvDimens.cardRadius), zone = RAIL_ZONE)
+    val focus = tvFocus(key = key, onClick = { onSelect(tab.route) }, shape = RoundedCornerShape(TvDimens.cardRadius), zone = RAIL_ZONE, showFocusRing = false, scaleOnFocus = false)
+    val background by animateColorAsState(railBackground(focus.focused, isCurrent), tween(105), label = "railBackground")
+    // Switch foreground polarity against the actual animated background, not the target focus state.
+    val bright = background.compositeOver(Color(0xFF0E0E12)).luminance() > 0.18f
+    val tint = railTint(bright, isCurrent, transitioning = bright != focus.focused || background != railBackground(focus.focused, isCurrent))
     Column(
-        focus.modifier.width(TvDimens.railItemWidth).padding(vertical = TvDimens.spaceSm).background(railBackground(focus.focused, isCurrent), RoundedCornerShape(TvDimens.cardRadius)),
+        focus.modifier.width(TvDimens.railItemWidth).padding(vertical = TvDimens.spaceSm).background(background, RoundedCornerShape(TvDimens.cardRadius)),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        TvIconView(tab.icon, tint = railTint(focus.focused, isCurrent), size = 18.dp)
+        TvIconView(tab.icon, tint = tint, size = 18.dp)
         Spacer(Modifier.height(2.dp))
-        Text(tab.label, color = railTint(focus.focused, isCurrent), fontSize = TvDimens.textSmall, fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal)
+        Text(tab.label, color = tint, fontSize = TvDimens.textSmall, fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal)
     }
 }
 
@@ -129,8 +136,9 @@ private fun railBackground(isFocused: Boolean, isCurrent: Boolean): Color = when
 }
 
 @Composable
-private fun railTint(isFocused: Boolean, isCurrent: Boolean): Color = when {
-    isFocused -> IdjThemeColors.bg
+private fun railTint(bright: Boolean, isCurrent: Boolean, transitioning: Boolean): Color = when {
+    bright -> Color.Black
+    transitioning -> Color.White
     isCurrent -> IdjThemeColors.accent
     else -> IdjThemeColors.text.copy(alpha = 0.62f)
 }

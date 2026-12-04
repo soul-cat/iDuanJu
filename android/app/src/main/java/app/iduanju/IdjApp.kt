@@ -51,7 +51,7 @@ class IdjApp : Application(), coil.ImageLoaderFactory {
                 .dns(app.iduanju.tvbox.TVBoxPictureGuard).addNetworkInterceptor(app.iduanju.tvbox.TVBoxPictureGuard).build()
         }
         .components { add(app.iduanju.tvbox.TVBoxPictureInterceptor); add(app.iduanju.plugin.PluginImageFetcher.Factory()) }
-        .crossfade(true).build()
+        .crossfade(android.os.Build.VERSION.SDK_INT > android.os.Build.VERSION_CODES.M).build()
 
     override fun onCreate() {
         super.onCreate()

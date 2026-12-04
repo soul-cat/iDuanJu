@@ -67,7 +67,7 @@ jobs:
       # Chaquopy compiles the bundled Python sources with the same minor version it embeds.
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.8'
       - name: Restore distribution signing key
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

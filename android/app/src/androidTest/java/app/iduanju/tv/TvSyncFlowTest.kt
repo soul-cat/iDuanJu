@@ -125,6 +125,10 @@ class TvSyncFlowTest {
     }
 
     private fun testAndSync() {
+        val actionWidths = listOf("sync:test", "sync:push", "sync:pull").map { tag ->
+            ui.onNodeWithTag(tag).fetchSemanticsNode().size.width
+        }
+        assertTrue("次要操作按钮应等宽（最多 1px 舍入误差）：$actionWidths", actionWidths.max() - actionWidths.min() <= 1)
         ui.navigateTo("sync:test")
         ui.press(Key.DirectionCenter)
         waitForToast("WebDAV 连接正常")
@@ -134,7 +138,7 @@ class TvSyncFlowTest {
         ui.navigateTo("sync:now")
         assertEquals("点同步前焦点应在主按钮", "sync:now", ui.focusedTag())
         ui.press(Key.DirectionCenter)
-        // 先等状态改写：UI 会因 busy 禁用按钮而丢焦点，用 toast 计时不可靠
+        // 等待同步改写状态，不依赖 toast 的短暂显示。
         val changed = runCatching { ui.waitUntil(SYNC_TIMEOUT_MS) { sync.lastStatus != CONNECTED_STATUS } }
         println("SYNC_V2_FLOW lastStatus=${sync.lastStatus} busy=${sync.busy} changed=${changed.isSuccess} focus=${ui.focusedTag()}")
         assertTrue(

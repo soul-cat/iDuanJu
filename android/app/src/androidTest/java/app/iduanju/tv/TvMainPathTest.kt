@@ -2,11 +2,15 @@ package app.iduanju.tv
 
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.iduanju.IdjApp
+import app.iduanju.debug.TvFixture
 import app.iduanju.ui.UiEvidence
 import app.iduanju.ui.tv.TvActivity
 import app.iduanju.tv.support.assertSingleFocus
@@ -74,6 +78,44 @@ class TvMainPathTest {
         step("续看：从主按钮继续，定位到上次的位置") { resume(p) }
         step("逐级返回：播放器 → 详情主按钮 → 找剧原卡片 → 侧栏") { backStepByStep(p) }
         step("首页「继续观看」出现刚看的剧") { homeContinueWatching(p) }
+    }
+
+    @Test
+    fun backupLinePlaysFromDetailAndPlayerCanSwitchBack() {
+        val p = Path(ui)
+        enterDiscover(ui)
+        openDetail(p)
+        val backupEpisode = TvFixture.BACKUP_ONLY_EPISODE
+        try {
+            // Give the main line a saved preference: the explicit detail choice must win.
+            library.setPreferredLine(p.showId, TvFixture.PRIMARY_LINE_ID)
+            step("从详情备用线路播放独有集数") {
+                assertTrue("主线路不应显示第 $backupEpisode 集", !ui.hasTag("detail:ep:$backupEpisode"))
+                ui.onNodeWithTag("detail:line:${TvFixture.BACKUP_LINE_ID}").performClick()
+                ui.onNodeWithTag("detail:ep:$backupEpisode").performClick()
+                awaitPlayingEpisode(backupEpisode, lineSize = 2)
+            }
+            step("播放器选集面板以当前线路打开，并切回主线路") {
+                library.setPreferredLine(p.showId, null)
+                ui.onNodeWithTag("player:episodes").performClick()
+                ui.waitUntil(PLAYBACK_TIMEOUT_MS) { ui.hasTag("player-ep:ep:$backupEpisode") }
+                assertTrue("播放器选集应默认显示备用线路", !ui.hasTag("player-ep:ep:1"))
+                ui.onNodeWithTag("player-ep:line:${TvFixture.PRIMARY_LINE_ID}").performClick()
+                ui.onNodeWithTag("player-ep:ep:1").performClick()
+                awaitPlayingEpisode(1, lineSize = TvFixture.EPISODE_COUNT)
+                assertEquals(TvFixture.PRIMARY_LINE_ID, library.preferredLine(p.showId))
+            }
+        } finally {
+            library.setPreferredLine(p.showId, null)
+        }
+    }
+
+    private fun awaitPlayingEpisode(episode: Int, lineSize: Int) {
+        val label = hasText("第${episode}集 · 共 $lineSize 集", substring = true)
+        ui.waitUntil(PLAYBACK_TIMEOUT_MS) {
+            ui.onAllNodes(label).fetchSemanticsNodes().isNotEmpty() &&
+                UiEvidence.playerPlaying && UiEvidence.playerPositionMs > 1_000L
+        }
     }
 
     private fun enterDiscover(ui: TvRule) {

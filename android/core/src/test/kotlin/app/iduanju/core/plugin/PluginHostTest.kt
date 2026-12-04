@@ -48,10 +48,14 @@ class PluginHostTest {
             ?.listFiles { f -> f.name.endsWith(".idjplugin") }.orEmpty()
         assertEquals("STV/Resources/Plugins must not contain bundled third-party plugins", 0, bundledFiles.size)
 
+    }
+
+    @Test fun localBundlesWhenPresent() {
+        // Private integration fixtures are not shipped with a fresh checkout.
         // Every external packed plugin in local-plugins/ must parse + validate, including hongguo v2
         val localFiles = File("../../local-plugins").takeIf { it.isDirectory }
             ?.listFiles { f -> f.name.endsWith(".idjplugin") }.orEmpty()
-        assertTrue("expected packed plugins in local-plugins/", localFiles.isNotEmpty())
+        org.junit.Assume.assumeTrue("Private packed plugins not present in local-plugins/", localFiles.isNotEmpty())
         var foundHongguo = false
         val foundMusic = HashSet<String>()
         val foundPureComics = HashSet<String>()
@@ -248,6 +252,21 @@ class PluginHostTest {
         assertEquals("第2季", sp.label(s2, sorted))
         assertEquals("第3季", sp.label(s3, sorted))
         assertEquals("番外", sp.label(spin, sorted))
+    }
+
+    @Test fun pluginCoverUsesGuardedImageRefEvenWithoutHeaders() {
+        val policy = DomainPolicy(listOf("cdn.example.net"))
+        val url = "https://cdn.example.net/cover.jpg?token=a%2Bb"
+        val plain = PluginMedia.parse(PluginVideo.imageRef(policy, "demo", url))!!
+        assertEquals("demo", plain.plugin)
+        assertEquals(url, plain.url)
+        assertTrue(plain.headers.isEmpty())
+        val headers = mapOf("Referer" to "https://cdn.example.net/")
+        val transform = JSONObject().put("type", "stripes").put("segments", 4)
+        val customized = PluginMedia.parse(PluginVideo.imageRef(policy, "demo", url, headers, transform))!!
+        assertEquals(headers, customized.headers)
+        assertEquals(4, customized.transform!!.getInt("segments"))
+        assertEquals("", PluginVideo.imageRef(policy, "demo", "https://other.example.net/cover.jpg"))
     }
 
     @Test fun detailBlocksAndIsHomeCategoryParsedWithDomainGuard() {

@@ -47,7 +47,7 @@ class TvFocusNode(
         internal set
     /** 显式方向目标；会随页面状态变化（如子榜行在 Hero 加载后才指向 Hero）。 */
     var nav: Map<TvKey.Direction, String> = nav
-    var bounds: Rect = Rect.Zero
+    var bounds: Rect by mutableStateOf(Rect.Zero)
         internal set
     var clipId: Int? = null
     var isAttached: Boolean = false
@@ -128,7 +128,7 @@ class TvFocusRegistry {
     fun requestFocus(key: String?): Boolean {
         val node = find(key) ?: return false
         if (!node.isAttached || node.scope !== activeScope) return false
-        return runCatching { node.requester.requestFocus() }.isSuccess
+        return runCatching { node.requester.requestFocus() }.getOrDefault(false)
     }
 
 }

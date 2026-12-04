@@ -43,18 +43,19 @@ private const val SIDE_WIDTH_DP = 256
  */
 @Composable
 fun TvSearchScreen(vm: TvSearchState = viewModel()) {
-    val sources = remember { TvSourceRepo.enabled() }
+    val app = IdjApp.instance
+    val sources = remember(app.plugins.plugins.toList(), app.cms.adultUnlocked) { TvSourceRepo.enabled() }
     val navigate = LocalTvNavigate.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val open: (String) -> Unit = { vm.rememberQuery(); navigate(Routes.detail(it)) }
-    LaunchedEffect(Unit) { vm.loadHot() }
+    LaunchedEffect(sources) { vm.loadHot(sources) }
     SearchAutoSubmit(vm, sources)
     TvPage(routeKey = TvRoutes.SEARCH, initialFocus = { FIELD_KEY }) {
         SearchEditingKeys(vm)
         TvPageShell {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TvDimens.spaceXxl)) {
-                SearchSide(vm, sources) { scope.launch { vm.search(sources) } }
-                SearchMain(vm, sources, open, Modifier.weight(1f))
+                SearchSide(vm, sources, vm::submit)
+                SearchMain(vm, sources, open, Modifier.weight(1f)) { scope.launch { vm.search(sources, more = true) } }
             }
         }
     }
@@ -66,25 +67,25 @@ private fun SearchSide(vm: TvSearchState, sources: List<TvSource>, onSubmit: () 
         Column(Modifier.width(SIDE_WIDTH_DP.dp)) {
             SearchField(vm, placeholderFor(vm.activeSource(sources), sources.size), onSubmit)
             Text("OK 调起系统输入法 · 输入时实时搜索", color = IdjThemeColors.text.copy(alpha = 0.64f), fontSize = TvDimens.textSmall, modifier = Modifier.padding(top = TvDimens.spaceSm))
-            SearchSuggestions(vm) { vm.query = it }
+            SearchSuggestions(vm.currentSuggestions(sources)) { vm.query = it }
         }
     }
 }
 
 @Composable
-private fun SearchMain(vm: TvSearchState, sources: List<TvSource>, open: (String) -> Unit, modifier: Modifier) {
+private fun SearchMain(vm: TvSearchState, sources: List<TvSource>, open: (String) -> Unit, modifier: Modifier, onMore: () -> Unit) {
     CompositionLocalProvider(LocalTvCatchAll provides SEARCH_MAIN) {
         Column(modifier) {
             SearchSourceStrip(vm, sources)
-            SearchContent(vm, sources, open)
+            SearchContent(vm, sources, open, onMore)
         }
     }
 }
 
 @Composable
-private fun SearchContent(vm: TvSearchState, sources: List<TvSource>, open: (String) -> Unit) {
+private fun SearchContent(vm: TvSearchState, sources: List<TvSource>, open: (String) -> Unit, onMore: () -> Unit) {
     val host = LocalTvOverlayHost.current
-    if (vm.query.isNotBlank()) { SearchResults(vm, sources, onOpen = open); return }
+    if (vm.query.isNotBlank()) { SearchResults(vm, sources, onOpen = open, onMore = onMore); return }
     SearchLanding(vm, onPick = { vm.query = it }, onOpen = open, onClearHistory = { confirmClearHistory(host) })
 }
 

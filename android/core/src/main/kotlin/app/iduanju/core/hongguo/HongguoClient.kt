@@ -130,7 +130,11 @@ class HongguoClient(
             HGDevice.load(dataDir)?.let { device = it; return it }
             // device_register occasionally answers device_id 0 (seen right after a burst); one short retry.
             val d = try { HGDevice.register(http, dataDir) } catch (e: Exception) {
-                Thread.sleep(2000); HGDevice.register(http, dataDir)
+                Thread.sleep(2000)
+                try { HGDevice.register(http, dataDir) } catch (retry: Exception) {
+                    val tls = HGTlsAttempt().apply { record(e); record(retry) }
+                    throw tls.failure() ?: retry
+                }
             }
             device = d
             return d
@@ -195,7 +199,7 @@ class HongguoClient(
             System.err.println("[HG] soft reject on device …${failedDid.takeLast(4)} -> re-registered …${d.deviceId.takeLast(4)}")
             d.deviceId != failedDid
         } catch (e: Exception) {
-            System.err.println("[HG] auto re-register failed: $e"); false
+            System.err.println("[HG] auto re-register failed: ${e.hgTlsFailure()?.description ?: "请求失败"}"); false
         }
     }
 
@@ -250,6 +254,7 @@ class HongguoClient(
     }
 
     private fun send(req: Request, retries: Int = 2): JSONObject {
+        val tls = HGTlsAttempt()
         var last: Exception = ProviderException.upstream("请求失败")
         for (i in 0..retries) {
             if (i > 0) Thread.sleep(i * 800L)
@@ -261,9 +266,9 @@ class HongguoClient(
                     continue
                 }
                 return J.parse(data)
-            } catch (e: Exception) { last = e }
+            } catch (e: Exception) { tls.record(e); last = e }
         }
-        throw last
+        throw tls.failure() ?: last
     }
 
     fun list(url: String, method: String = "GET", signed: Boolean = false): JSONObject {
@@ -358,10 +363,11 @@ class HongguoClient(
         selectorId(contentFilter)?.let { u += "&selected_items=" + GoURL.queryEscape(it) }
         if (passback.isNotEmpty()) u += "&passback=" + GoURL.queryEscape(passback)
 
+        val tls = HGTlsAttempt()
         var lastErr: Exception = ProviderException.upstream("搜索失败")
         for (attempt in 0 until 3) {
             if (attempt > 0) Thread.sleep(1600)
-            val j = try { list(u, signed = true) } catch (e: Exception) { lastErr = e; continue }
+            val j = try { list(u, signed = true) } catch (e: Exception) { tls.record(e); lastErr = e; continue }
             val code = J.str(j.opt("code"))
             if (code != "0") {
                 lastErr = ProviderException.upstream("search code=$code ${J.str(j.opt("message"))}")
@@ -405,7 +411,7 @@ class HongguoClient(
             }
             lastErr = ProviderException.upstream("search 缺少综合栏")
         }
-        throw lastErr
+        throw tls.failure() ?: lastErr
     }
 
     // ---- panel / category (gateway category_transport.go) ----
@@ -513,14 +519,17 @@ class HongguoClient(
             "dr_scene" to "preload", "series_id" to seriesId,
         )
         // Dedicated IO pool (never starves ForkJoinPool.commonPool on low-core mobile devices)
-        val detailF = detailPool.submit(Callable { try { postJSON(URL_DETAIL, detailQuery(nowMs()), J.encodeSorted(body), retries = 0) } catch (_: Exception) { null } })
-        val dirF = detailPool.submit(Callable { try { bookDirectory(seriesId) } catch (_: Exception) { null } })
-        val landedF = detailPool.submit(Callable { try { HGDetailExtras.seriesLanding(this, seriesId, maxPages = 2) } catch (_: Exception) { null } })
-        val webF = if (web) detailPool.submit(Callable { try { HGDetailExtras.webDetail(seriesId) } catch (_: Exception) { null } }) else null
-        val detailJ = runCatching { detailF.get(12, TimeUnit.SECONDS) }.getOrNull()
-        val dirJ = runCatching { dirF.get(15, TimeUnit.SECONDS) }.getOrNull()
-        val landed = runCatching { landedF.get(8, TimeUnit.SECONDS) }.getOrNull()
-        var webD = webF?.let { runCatching { it.get(10, TimeUnit.SECONDS) }.getOrNull() }
+        val tls = HGTlsAttempt()
+        fun <T> java.util.concurrent.Future<T>.await(seconds: Long): T? =
+            try { get(seconds, TimeUnit.SECONDS) } catch (e: Exception) { tls.record(e); null }
+        val detailF = detailPool.submit(Callable { postJSON(URL_DETAIL, detailQuery(nowMs()), J.encodeSorted(body), retries = 0) })
+        val dirF = detailPool.submit(Callable { bookDirectory(seriesId) })
+        val landedF = detailPool.submit(Callable { HGDetailExtras.seriesLanding(this, seriesId, maxPages = 2) })
+        val webF = if (web) detailPool.submit(Callable { HGDetailExtras.webDetail(seriesId) }) else null
+        val detailJ = detailF.await(12)
+        val dirJ = dirF.await(15)
+        val landed = landedF.await(8)
+        var webD = webF?.await(10)
         var vd = JSONObject()
         if (detailJ != null && J.str(detailJ.opt("code")) == "0") {
             vd = J.dict(J.dict(J.dict(detailJ.opt("data")).opt(seriesId)).opt("video_data"))
@@ -540,7 +549,7 @@ class HongguoClient(
                 }
                 val normEps = normalizeSeasonEpisodes(eps)
                 if (normEps.isEmpty() && webD == null) {
-                    webD = try { HGDetailExtras.webDetail(seriesId) } catch (_: Exception) { null }
+                    webD = try { HGDetailExtras.webDetail(seriesId) } catch (e: Exception) { tls.record(e); null }
                 }
                 val title = J.firstNonEmpty(J.str(info.opt("book_name")), J.str(info.opt("original_book_name")), webD?.title.orEmpty())
                 val cover = J.firstNonEmpty(J.str(info.opt("thumb_url")), webD?.cover.orEmpty())
@@ -555,7 +564,7 @@ class HongguoClient(
                 }
             }
             // Independent 3rd fallback: official web page (hongguoduanju.com _ROUTER_DATA carries full vid_list + metadata)
-            if (webD == null) webD = try { HGDetailExtras.webDetail(seriesId) } catch (_: Exception) { null }
+            if (webD == null) webD = try { HGDetailExtras.webDetail(seriesId) } catch (e: Exception) { tls.record(e); null }
             val w = webD
             if (w != null && (w.episodes.isNotEmpty() || w.title.isNotEmpty())) {
                 lastDetailRoute = "web"
@@ -567,7 +576,7 @@ class HongguoClient(
                     totalEps = total, episodes = w.episodes, relatedSeries = related,
                 ), w)
             }
-            throw ProviderException.upstream("详情获取失败")
+            throw tls.failure() ?: ProviderException.upstream("详情获取失败")
         }
         lastDetailRoute = "preload"
         val eps = ArrayList<HGEpisode>()
@@ -635,6 +644,7 @@ class HongguoClient(
     }
 
     private fun bookDirectory(sid: String): JSONObject {
+        val tls = HGTlsAttempt()
         var lastErr: Exception = ProviderException.upstream("directory 请求失败")
         // 1) Fast unsigned playerQuery path
         try {
@@ -649,6 +659,7 @@ class HongguoClient(
             if (isDirOk(j)) return j
             lastErr = ProviderException.upstream("directory code=${J.str(j.opt("code"))}")
         } catch (e: Exception) {
+            tls.record(e)
             lastErr = e
             if (!hasPureOverride()) runCatching { HGPlayerDevice.remint() }
         }
@@ -660,6 +671,7 @@ class HongguoClient(
             if (isDirOk(j)) return j
             lastErr = ProviderException.upstream("directory(signed) code=${J.str(j.opt("code"))}")
         } catch (e: Exception) {
+            tls.record(e)
             lastErr = e
         }
         // 3) Brief backoff + fresh playerQuery retry for transient 100103 / network blips
@@ -671,9 +683,12 @@ class HongguoClient(
             .header("x-ss-dp", "8662").header("x-ss-req-ticket", now.toString())
             .header("x-khronos", (now / 1000).toString()).header("sdk-version", "2")
             .header("passport-sdk-version", "5051452")
-        val j = send(rb.build(), retries = 0)
+        val j = try { send(rb.build(), retries = 0) } catch (e: Exception) {
+            tls.record(e)
+            throw tls.failure() ?: e
+        }
         if (isDirOk(j)) return j
-        throw lastErr
+        throw tls.failure() ?: lastErr
     }
 
     private val resolveLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
@@ -701,30 +716,33 @@ class HongguoClient(
 
     fun resolveFresh(vid: String): HGResolvedVideo = synchronized(resolveLocks.computeIfAbsent(vid) { Any() }) {
         require(vid.matches(Regex("[0-9]{1,30}"))) { "红果分集 ID 无效" }
+        val tls = HGTlsAttempt()
         var lastErr: Exception = ProviderException.upstream("没有可用播放流")
 
         fun tryIdentity(identity: HGOneShotDevice.Identity, routeLabel: String): HGResolvedVideo? {
             return try {
                 val r = try {
-                    resolvePreloadV5(vid, identity)
+                    resolvePreloadV5(vid, identity, tls)
                 } catch (_: PlayerEmptyBody) {
                     if (identity.registeredAt > 0L && nowMs() - identity.registeredAt < 8_000L) {
                         Thread.sleep(1_200L)
                         try {
-                            resolvePreloadV5(vid, identity)
+                            resolvePreloadV5(vid, identity, tls)
                         } catch (_: PlayerEmptyBody) {
-                            resolveVideoTabV5(vid, identity)
-                        } catch (_: Exception) {
-                            resolveVideoTabV5(vid, identity)
+                            resolveVideoTabV5(vid, identity, tls)
+                        } catch (e: Exception) {
+                            tls.record(e)
+                            resolveVideoTabV5(vid, identity, tls)
                         }
                     } else {
-                        resolveVideoTabV5(vid, identity)
+                        resolveVideoTabV5(vid, identity, tls)
                     }
                 } catch (preloadErr: Exception) {
                     // preload/v1 occasionally omits one episode under burst load ("缺少请求的分集" / 429 / 5xx):
                     // always fall back to video_tab before failing this identity.
+                    tls.record(preloadErr)
                     lastErr = preloadErr
-                    resolveVideoTabV5(vid, identity)
+                    resolveVideoTabV5(vid, identity, tls)
                 }
                 if (r.err == null && r.streams.isNotEmpty()) {
                     lastPureRoute = routeLabel
@@ -738,7 +756,7 @@ class HongguoClient(
             }
         }
 
-        val primary = try { purePlayerIds() } catch (e: Exception) { lastErr = e; null }
+        val primary = try { purePlayerIds() } catch (e: Exception) { tls.record(e); lastErr = e; null }
         if (primary != null) {
             try {
                 val label = when {
@@ -761,6 +779,7 @@ class HongguoClient(
                     }
                 }
             } catch (e: Exception) {
+                tls.record(e)
                 lastErr = e
             }
         }
@@ -782,16 +801,18 @@ class HongguoClient(
                         return@synchronized it
                     }
                 } catch (e: Exception) {
+                    tls.record(e)
                     lastErr = e
                 }
             }
         }
 
         HGProtocol.refreshAsync(http, dataDir, force = true)
-        resolveWebFallback(vid)?.let { web ->
+        resolveWebFallback(vid, tls)?.let { web ->
             lastPureRoute = "web-fallback"
             return@synchronized web
         }
+        tls.failure()?.let { throw it }
         if (lastErr is PlayerEmptyBody) {
             throw ProviderException.upstream("取流被上游空包拒绝，请稍后重试或在「我的」重置红果设备")
         }
@@ -816,7 +837,7 @@ class HongguoClient(
             "device_id" to identity.did,
         )
 
-    private fun resolvePreloadV5(vid: String, identity: HGOneShotDevice.Identity): HGResolvedVideo {
+    private fun resolvePreloadV5(vid: String, identity: HGOneShotDevice.Identity, tls: HGTlsAttempt): HGResolvedVideo {
         val cfg = HGProtocol.current
         val rawBody = J.encodeSorted(mapOf(
             "biz_param" to mapOf(
@@ -874,9 +895,8 @@ class HongguoClient(
                     preloadHostsCursor.set(host)
                     return materialize(model, vid)
                 }
-            } catch (e: ProviderException) {
-                lastErr = e
             } catch (e: Exception) {
+                tls.record(e)
                 lastErr = e
             }
         }
@@ -884,7 +904,7 @@ class HongguoClient(
         throw lastErr
     }
 
-    private fun resolveVideoTabV5(vid: String, identity: HGOneShotDevice.Identity): HGResolvedVideo {
+    private fun resolveVideoTabV5(vid: String, identity: HGOneShotDevice.Identity, tls: HGTlsAttempt): HGResolvedVideo {
         val cfg = HGProtocol.current
         val pairs = v5BasePairs(identity) + listOf(
             "video_id" to vid,
@@ -934,6 +954,7 @@ class HongguoClient(
                     return materialize(model, vid)
                 }
             } catch (e: Exception) {
+                tls.record(e)
                 lastErr = e
             }
         }
@@ -941,7 +962,7 @@ class HongguoClient(
         throw lastErr
     }
 
-    private fun resolveWebFallback(vid: String): HGResolvedVideo? {
+    private fun resolveWebFallback(vid: String, tls: HGTlsAttempt): HGResolvedVideo? {
         return try {
             val body = J.encodeSorted(mapOf("item_id" to vid, "force_refresh" to false))
             val req = Request.Builder()
@@ -969,7 +990,7 @@ class HongguoClient(
                 )
                 HGResolvedVideo(vid, url, null, J.double(data.opt("duration")), J.int64(data.opt("expire_time")), null, listOf(stream), note = "web")
             }
-        } catch (_: Exception) { null }
+        } catch (e: Exception) { tls.record(e); null }
     }
 
     /** Pure video_model level 3 then 4; an empty body means the device is rejected, so stop there. (result, softRejected) */
@@ -983,7 +1004,7 @@ class HongguoClient(
             } catch (_: PlayerEmptyBody) {
                 System.err.println("[HG] resolvePure empty level=$level"); return null to true
             } catch (e: Exception) {
-                System.err.println("[HG] resolvePure error level=$level: $e")
+                System.err.println("[HG] resolvePure error level=$level: ${e.hgTlsFailure()?.description ?: "请求失败"}")
             }
         }
         return null to false
@@ -1232,8 +1253,8 @@ class HongguoClient(
                 catch (e: Exception) { throw e }
             }
             if (attempt + 1 >= attempts) break
-            val d = HGPlayerDevice.remint()
-            System.err.println("[HG] player device remint after both forms empty -> ${d.deviceId}")
+            HGPlayerDevice.remint()
+            System.err.println("[HG] player device remint after both forms empty")
         }
         if (lastEmpty != null) throw PlayerEmptyBody()
         return null

@@ -2,7 +2,14 @@ package app.iduanju.plugin
 
 import android.content.Context
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import app.iduanju.core.plugin.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -24,14 +31,35 @@ class PluginStore(private val ctx: Context,
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     val plugins = mutableStateListOf<Installed>()
     private val live = HashMap<String, PluginVideo>()
-    private val danmakuCaps = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
-    private val manifestCache = java.util.concurrent.ConcurrentHashMap<String, PluginManifest>()
-    private val capsCache = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
+    private data class Metadata(val manifest: PluginManifest?, val caps: Set<String>)
+
+    // Each installed revision owns its slot. A startup read finishing after a replacement/removal
+    // only updates the detached slot, never the metadata of the new bundle.
+    private class MetadataSlot(initial: Metadata? = null) {
+        val state = mutableStateOf(initial)
+        private var loaded = initial
+
+        @Synchronized
+        fun load(read: () -> Metadata): Metadata {
+            loaded?.let { return it }
+            val metadata = read()
+            loaded = metadata
+            Snapshot.withMutableSnapshot { state.value = metadata }
+            return metadata
+        }
+    }
+
+    private val metadataSlots = mutableStateMapOf<String, MetadataSlot>()
     val logs = HashMap<String, ArrayDeque<String>>()
 
     init {
-        try { val a = JSONArray(sp.getString(KEY, "[]")); for (i in 0 until a.length()) plugins.add(Installed.of(a.getJSONObject(i))) } catch (_: Exception) {}
-        plugins.forEach { refreshDanmakuCap(it.id) }
+        val installed = readList(KEY, Installed::of)
+        plugins.addAll(installed)
+        val slots = installed.associate { it.id to MetadataSlot() }
+        metadataSlots.putAll(slots)
+        if (slots.isNotEmpty()) CoroutineScope(Dispatchers.IO).launch {
+            slots.forEach { (id, slot) -> slot.load { readMetadata(id) } }
+        }
     }
 
     private fun onMainSync(block: () -> Unit) {
@@ -45,21 +73,20 @@ class PluginStore(private val ctx: Context,
 
     private fun save() { sp.edit().putString(KEY, JSONArray(plugins.map { it.toJSON() }).toString()).apply() }
 
-    /** Cached manifest loaded from disk (never blocks QuickJS). */
-    fun manifest(id: String): PluginManifest? = manifestCache[id] ?: runCatching {
-        val text = File(root, "$id/bundle.idjplugin").takeIf { it.isFile }?.readText() ?: return null
-        PluginBundle.parse(text).manifest.also { manifestCache[id] = it }
-    }.getOrNull()
-
-    /** Static capability check (manifest.capabilities or source export) — never blocks QuickJS on the main thread. */
-    fun hasCapability(id: String, cap: String): Boolean {
-        val caps = capsCache.getOrPut(id) { detectCapsFromDisk(id) }
-        return cap in caps
+    private fun metadata(id: String): Metadata? {
+        val slot = metadataSlots[id] ?: return null
+        slot.state.value?.let { return it }
+        // Compose observes the slot's update during startup; never wait on its worker from Main.
+        return if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) null
+        else slot.load { readMetadata(id) }
     }
 
-    fun hasDanmakuCapability(id: String): Boolean = danmakuCaps.getOrPut(id) {
-        hasCapability(id, "danmaku")
-    }
+    fun manifest(id: String): PluginManifest? = metadata(id)?.manifest
+
+    /** Static capability check (manifest declaration or source export), without invoking QuickJS. */
+    fun hasCapability(id: String, cap: String): Boolean = metadata(id)?.caps?.contains(cap) == true
+
+    fun hasDanmakuCapability(id: String): Boolean = hasCapability(id, "danmaku")
 
     fun videoPlugins(adultUnlocked: Boolean, capability: String? = null): List<Installed> =
         visible(adultUnlocked).filter {
@@ -71,45 +98,49 @@ class PluginStore(private val ctx: Context,
             it.enabled && it.type == "music" && (capability == null || hasCapability(it.id, capability))
         }
 
-    private fun refreshDanmakuCap(id: String, bundle: PluginBundle? = null) {
-        if (bundle != null) {
-            manifestCache[id] = bundle.manifest
-            val caps = buildStaticCaps(bundle)
-            capsCache[id] = caps
-            danmakuCaps[id] = "danmaku" in caps
-        } else {
-            val caps = detectCapsFromDisk(id)
-            capsCache[id] = caps
-            danmakuCaps[id] = "danmaku" in caps
+    private fun buildMetadata(bundle: PluginBundle): Metadata {
+        val caps = bundle.manifest.capabilities.toHashSet()
+        val missing = KNOWN_OPTIONAL_EXPORTS.filterNotTo(HashSet<String>()) { it in caps }
+        if (missing.isNotEmpty()) {
+            // One precompiled scan; the optional async prefix is unnecessary for unanchored matches.
+            for (match in OPTIONAL_EXPORT.findAll(bundle.source)) {
+                val name = match.groupValues[1]
+                if (missing.remove(name)) caps.add(name)
+                if (missing.isEmpty()) break
+            }
+        }
+        return Metadata(bundle.manifest, caps)
+    }
+
+    private fun readMetadata(id: String): Metadata = runCatching {
+        buildMetadata(PluginBundle.parse(File(root, "$id/bundle.idjplugin").readText()))
+    }.getOrElse { Metadata(null, emptySet()) }
+
+    private fun <T> readList(key: String, decode: (JSONObject) -> T): List<T> = buildList {
+        runCatching {
+            val entries = JSONArray(sp.getString(key, "[]"))
+            for (i in 0 until entries.length()) entries.optJSONObject(i)?.let { add(decode(it)) }
         }
     }
 
-    private fun buildStaticCaps(b: PluginBundle): Set<String> {
-        val out = HashSet<String>(b.manifest.capabilities)
-        for (name in KNOWN_OPTIONAL_EXPORTS) {
-            if (Regex("""(?:async\s+)?$name\s*(?:\(|:)""").containsMatchIn(b.source)) out.add(name)
+    suspend fun reloadFromDisk() {
+        val (installed, subs, slots) = withContext(Dispatchers.IO) {
+            val installed = readList(KEY, Installed::of)
+            val subs = readList(SUBS, PluginSubscription::fromJSON)
+            val slots = installed.map { it.id }.distinct().associateWith { MetadataSlot(readMetadata(it)) }
+            val retired = synchronized(live) { live.values.toList().also { live.clear() } }
+            retired.forEach { runCatching { it.inst.close() } }
+            Triple(installed, subs, slots)
         }
-        return out
-    }
-
-    private fun detectCapsFromDisk(id: String): Set<String> = runCatching {
-        val text = File(root, "$id/bundle.idjplugin").takeIf { it.isFile }?.readText() ?: return emptySet()
-        val b = PluginBundle.parse(text)
-        manifestCache[id] = b.manifest
-        buildStaticCaps(b)
-    }.getOrDefault(emptySet())
-
-    fun reloadFromDisk() {
-        synchronized(live) { live.values.forEach { runCatching { it.inst.close() } }; live.clear() }
-        danmakuCaps.clear()
-        manifestCache.clear()
-        capsCache.clear()
-        onMainSync {
-            plugins.clear()
-            runCatching { val a = JSONArray(sp.getString(KEY, "[]")); for (i in 0 until a.length()) plugins.add(Installed.of(a.getJSONObject(i))) }
-            plugins.forEach { refreshDanmakuCap(it.id) }
-            subscriptions.clear()
-            runCatching { val a = JSONArray(sp.getString(SUBS, "[]")); for (i in 0 until a.length()) subscriptions.add(PluginSubscription.fromJSON(a.getJSONObject(i))) }
+        withContext(Dispatchers.Main.immediate) {
+            Snapshot.withMutableSnapshot {
+                metadataSlots.clear()
+                metadataSlots.putAll(slots)
+                plugins.clear()
+                plugins.addAll(installed)
+                subscriptions.clear()
+                subscriptions.addAll(subs)
+            }
             app.iduanju.ui.profile.invalidateActorRanking()
         }
     }
@@ -134,10 +165,11 @@ class PluginStore(private val ctx: Context,
         }
         dir.mkdirs(); File(dir, "bundle.idjplugin").writeText(text)
         synchronized(live) { live.remove(b.manifest.id)?.inst?.close() }
-        refreshDanmakuCap(b.manifest.id, b)
+        val slot = MetadataSlot(buildMetadata(b))
         val m = b.manifest
         var rec: Installed? = null
         onMainSync {
+            metadataSlots[m.id] = slot
             val r = Installed(m.id, m.name, m.typeRaw, m.adult, m.version, plugins.firstOrNull { it.id == m.id }?.enabled ?: true, origin)
             val i = plugins.indexOfFirst { it.id == m.id }
             if (i >= 0) plugins[i] = r else plugins.add(r)
@@ -154,11 +186,9 @@ class PluginStore(private val ctx: Context,
 
     fun remove(id: String) {
         synchronized(live) { live.remove(id)?.inst?.close() }
-        danmakuCaps.remove(id)
-        manifestCache.remove(id)
-        capsCache.remove(id)
         File(root, id).deleteRecursively()
         onMainSync {
+            metadataSlots.remove(id)
             plugins.removeAll { it.id == id }
             save()
             app.iduanju.ui.home.PluginEditorialCache.invalidate(id)
@@ -233,12 +263,10 @@ class PluginStore(private val ctx: Context,
             for (id in ids) live.remove(id)?.inst?.close()
         }
         for (id in ids) {
-            danmakuCaps.remove(id)
-            manifestCache.remove(id)
-            capsCache.remove(id)
             File(root, id).deleteRecursively()
         }
         onMainSync {
+            ids.forEach { metadataSlots.remove(it) }
             val before = plugins.size
             plugins.removeAll { it.id in ids }
             removed = before - plugins.size
@@ -267,7 +295,6 @@ class PluginStore(private val ctx: Context,
         live[id]?.takeIf { it.inst.broken == null }?.let { return it }
         val text = File(root, "$id/bundle.idjplugin").takeIf { it.exists() }?.readText() ?: throw PluginException("E_INTERNAL", "插件未安装")
         val b = PluginBundle.parse(text)
-        refreshDanmakuCap(id, b)
         val host = PluginHost(b.manifest, File(root, id), log = { log(id, it) }).apply {
             onVerifyRequired = { url ->
                 app.iduanju.ui.components.SiteVerifyHost.requestUserVerificationBlocking(b.manifest.name, url) { rawCookies, ua ->
@@ -301,9 +328,7 @@ class PluginStore(private val ctx: Context,
     }
 
     // MARK: subscriptions (iOS PluginStore.subscriptions, key stv.plugins.subscriptions)
-    val subscriptions = mutableStateListOf<PluginSubscription>().also { l ->
-        runCatching { val a = JSONArray(sp.getString(SUBS, "[]")); for (i in 0 until a.length()) l.add(PluginSubscription.fromJSON(a.getJSONObject(i))) }
-    }
+    val subscriptions = mutableStateListOf<PluginSubscription>().also { it.addAll(readList(SUBS, PluginSubscription::fromJSON)) }
     private fun saveSubs() { sp.edit().putString(SUBS, JSONArray(subscriptions.map { it.toJSON() }).toString()).apply() }
     fun addSubscription(url: String): PluginSubscription {
         val u = url.trim()
@@ -436,6 +461,7 @@ class PluginStore(private val ctx: Context,
             "chapters", "content", "contentBatch", "reviews", "paragraphComments", "audioPlay",
             "accountBookshelf", "accountSetBookshelf", "accountReportNovelProgress",
         )
+        private val OPTIONAL_EXPORT = Regex("""(${KNOWN_OPTIONAL_EXPORTS.joinToString("|")})\s*(?=\(|:)""")
         private val http = okhttp3.OkHttpClient.Builder().callTimeout(20, java.util.concurrent.TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
 
         fun checkedDownloadURL(value:String):okhttp3.HttpUrl {

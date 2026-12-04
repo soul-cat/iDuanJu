@@ -308,8 +308,13 @@ class HGDanmakuClient(private val identity: () -> Pair<String, String>) {
 
         // U+FFFC (object replacement, left by stripped inline stickers) and BOM render as an "OBJ" box on Android; iOS draws nothing
         fun cleanControl(s: String): String {
-            val cps = s.codePoints().filter { it != 0xFFFC && it != 0xFEFF }.map { if (it < 0x20 || it == 0x7F || it == 0x2028 || it == 0x2029) ' '.code else it }.toArray()
-            return String(cps, 0, cps.size).trim()
+            return buildString {
+                s.forEachCodePointCompat { cp ->
+                    if (cp != 0xFFFC && cp != 0xFEFF) {
+                        appendCodePoint(if (cp < 0x20 || cp == 0x7F || cp == 0x2028 || cp == 0x2029) ' '.code else cp)
+                    }
+                }
+            }.trim()
         }
     }
 }
@@ -346,11 +351,11 @@ object DanmakuMerger {
     fun normalize(s: String): String {
         val out = StringBuilder()
         val stripped = s.replace(Regex("\\[[^\\[\\]]{1,6}\\]"), "")
-        stripped.lowercase().codePoints().forEach { cp ->
+        stripped.lowercase().forEachCodePointCompat { cp ->
             val t = Character.getType(cp)
-            if (Character.isWhitespace(cp) || t in PUNCT_SYM) return@forEach
+            if (Character.isWhitespace(cp) || t in PUNCT_SYM) return@forEachCodePointCompat
             val ch = String(Character.toChars(cp))
-            if (out.length >= 2 * ch.length && out.endsWith(ch + ch)) return@forEach
+            if (out.length >= 2 * ch.length && out.endsWith(ch + ch)) return@forEachCodePointCompat
             out.append(ch)
         }
         return out.toString()
@@ -394,7 +399,7 @@ object DanmakuLayout {
 
     fun estimateWidth(s: String, font: Float): Float {
         var w = 8f
-        s.codePoints().forEach { u ->
+        s.forEachCodePointCompat { u ->
             when {
                 u in 0x20..0x7E -> w += font * 0.56f
                 u >= 0x1F000 || Character.getType(u) == Character.OTHER_SYMBOL.toInt() && u >= 0x2600 -> w += font * 1.15f
@@ -438,5 +443,14 @@ object DanmakuLayout {
             if (best >= 0) { tracks[best].removeAt(tracks[best].size - 1); tracks[best].add(c) }
         }
         return tracks.flatMapIndexed { k, t -> t.map { Placed(it.item, it.text, it.badge, k, it.width) } }.sortedBy { it.item.time }
+    }
+}
+
+private inline fun String.forEachCodePointCompat(action: (Int) -> Unit) {
+    var index = 0
+    while (index < length) {
+        val point = Character.codePointAt(this, index)
+        action(point)
+        index += Character.charCount(point)
     }
 }

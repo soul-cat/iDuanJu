@@ -16,6 +16,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import app.iduanju.ui.components.LocalReduceMotion
+import app.iduanju.ui.components.rememberSystemReduceMotion
 import app.iduanju.ui.tv.components.LocalTvOverlayHost
 import app.iduanju.ui.tv.components.TvOverlayHost
 import app.iduanju.ui.tv.components.TvOverlayLayer
@@ -86,11 +88,12 @@ private fun TvAppShell(m: TvAppModel) {
         LocalTvRegistry provides m.registry, LocalTvHooks provides m.hooks,
         LocalTvOverlayHost provides m.overlays, LocalTvToast provides m.toast,
         LocalTvAtTabRoot provides m.isAtTabRoot,
+        LocalReduceMotion provides rememberSystemReduceMotion(),
     ) {
         Box(Modifier.fillMaxSize().onPreviewKeyEvent { m.dispatcher.preview(it) { m.back() } }) {
             TvAppBody(m)
             if (m.isAtTabRoot) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) { TvKeyHint() }
-            if (m.overlays.isShowing) TvOverlayLayer(m.overlays)
+            TvOverlayLayer(m.overlays)
             TvToastView(m.toast)
         }
     }

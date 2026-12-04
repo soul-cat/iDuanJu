@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Dns
@@ -59,6 +60,7 @@ enum class TvIcon(val vector: ImageVector) {
     Delete(Icons.Filled.Delete),
     Refresh(Icons.Filled.Refresh),
     Close(Icons.Filled.Close),
+    Check(Icons.Filled.Check),
     Speed(Icons.Filled.Speed),
     Quality(Icons.Filled.Hd),
     Episodes(Icons.Filled.Apps),

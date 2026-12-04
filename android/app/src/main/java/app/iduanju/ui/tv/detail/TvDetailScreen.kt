@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -32,13 +33,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.iduanju.IdjApp
+import app.iduanju.core.hongguo.HGSeries
 import app.iduanju.core.hongguo.HGSeriesDetail
 import app.iduanju.data.Catalog
-import app.iduanju.ui.Routes
 import app.iduanju.ui.player.PlayerFixture
 import app.iduanju.ui.theme.IdjThemeColors
 import app.iduanju.ui.tv.focus.LocalTvNavigate
 import app.iduanju.ui.tv.TvRoutes
+import app.iduanju.ui.tv.components.rememberTvResultReveal
 import app.iduanju.ui.tv.components.LocalTvOverlayHost
 import app.iduanju.ui.tv.components.TvButton
 import app.iduanju.ui.tv.components.TvIcon
@@ -54,10 +56,12 @@ import app.iduanju.ui.tv.focus.TvPage
 import app.iduanju.ui.tv.focus.TvPageShell
 import app.iduanju.ui.tv.focus.tvFocus
 import app.iduanju.ui.tv.theme.TvDimens
+import app.iduanju.ui.tv.tvPlayerRoute
 import app.iduanju.ui.tv.tvResumeTarget
 import coil.compose.AsyncImage
 import kotlinx.coroutines.ensureActive
 
+private const val RETRY_KEY = "detail:retry"
 private const val PLAY_KEY = "detail:play"
 private const val FAVORITE_KEY = "detail:favorite"
 private const val INTRO_KEY = "detail:intro"
@@ -73,18 +77,40 @@ private val ActionSize = 40.dp
 @Composable
 fun TvDetailScreen(seriesId: String) {
     val navigate = LocalTvNavigate.current
-    val open: (String) -> Unit = { navigate(Routes.detail(it)) }
+    var detail by remember(seriesId) { mutableStateOf<HGSeriesDetail?>(null) }
+    var error by remember(seriesId) { mutableStateOf<String?>(null) }
+    var attempt by remember(seriesId) { mutableIntStateOf(0) }
+    val registry = LocalTvRegistry.current
+    LaunchedEffect(seriesId, attempt) { error = loadDetail(seriesId) { detail = it } }
+    var discoveredSeasons by remember(seriesId, attempt) {
+        mutableStateOf<List<HGSeries>>(emptyList())
+    }
+    LaunchedEffect(detail, attempt) {
+        val base = detail ?: return@LaunchedEffect
+        discoveredSeasons = discoverTvDetailSeasons(base)
+    }
     TvPage(routeKey = "${TvRoutes.DETAIL}/$seriesId", initialFocus = { PLAY_KEY }) { memory ->
-        var detail by remember(seriesId) { mutableStateOf<HGSeriesDetail?>(null) }
-        var error by remember(seriesId) { mutableStateOf<String?>(null) }
-        LaunchedEffect(seriesId) { error = loadDetail(seriesId) { detail = it } }
         val d = detail
+        val failure = error
+        LaunchedEffect(d, failure, attempt) {
+            if (failure != null) registry.requestFocus(RETRY_KEY)
+            else if (d != null && attempt > 0) registry.requestFocus(PLAY_KEY)
+        }
+        val reveal = rememberTvResultReveal(seriesId, ready = d != null)
         TvPageShell {
             if (d == null) {
-                DetailLoading(error)
+                DetailLoading(failure) { error = null; attempt++ }
             } else {
-                DetailHero(d, memory) { ep -> navigate(Routes.player(seriesId, ep)) }
-                DetailEpisodes(d, memory, open) { ep -> navigate(Routes.player(seriesId, ep)) }
+                Column(reveal.fillMaxWidth()) {
+                    DetailHero(d) { ep -> navigate(tvPlayerRoute(seriesId, ep, null)) }
+                    DetailEpisodes(d, memory) { lineId, ep -> navigate(tvPlayerRoute(seriesId, ep, lineId)) }
+                    val seasonDetail = remember(d, discoveredSeasons) {
+                        if (discoveredSeasons.isEmpty()) d else d.copy(relatedSeries = discoveredSeasons)
+                    }
+                    TvDetailSeasons(seasonDetail, memory) { sid ->
+                        navigate(app.iduanju.ui.Routes.detail(sid))
+                    }
+                }
             }
         }
     }
@@ -104,15 +130,15 @@ private suspend fun loadDetail(seriesId: String, set: (HGSeriesDetail) -> Unit):
 }
 
 @Composable
-private fun DetailLoading(error: String?) {
+private fun DetailLoading(error: String?, retry: () -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (error == null) Text("加载中…", color = IdjThemeColors.secondary, fontSize = TvDimens.textBody)
-        else app.iduanju.ui.tv.components.TvEmptyState(title = "加载失败", message = error)
+        else app.iduanju.ui.tv.components.TvEmptyState(title = "加载失败", message = error, action = Triple("重试", RETRY_KEY, retry))
     }
 }
 
 @Composable
-private fun DetailHero(d: HGSeriesDetail, memory: app.iduanju.ui.tv.focus.TvPageMemory, onPlay: (Int) -> Unit) {
+private fun DetailHero(d: HGSeriesDetail, onPlay: (Int) -> Unit) {
     val progress = IdjApp.instance.library.progress(d.seriesId)
     val c0 = IdjThemeColors
     Row(Modifier.padding(top = TvDimens.spaceXxl).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TvDimens.spaceXxl)) {
@@ -139,8 +165,18 @@ private fun castLabel(d: HGSeriesDetail): String =
 @Composable
 private fun DetailPoster(d: HGSeriesDetail) {
     Box(Modifier.width(POSTER_WIDTH_DP.dp).aspectRatio(3f / 4f).clip(PosterShape).background(IdjThemeColors.elevated)) {
-        if (d.cover.isNotBlank()) AsyncImage(d.cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Text(d.title.take(2), color = IdjThemeColors.secondary, fontSize = TvDimens.textHero, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
+        val knownCovers = Catalog.knownCovers(d.seriesId)
+        val covers = remember(d.cover, knownCovers) { (listOf(d.cover) + knownCovers).filter { it.isNotBlank() }.distinct() }
+        var coverIndex by remember(d.seriesId, covers) { mutableIntStateOf(0) }
+        val candidate = coverIndex
+        val cover = covers.getOrNull(candidate)
+        if (cover != null) {
+            AsyncImage(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onError = {
+                if (coverIndex == candidate) coverIndex = candidate + 1
+            })
+        } else {
+            Text(d.title.take(2), color = IdjThemeColors.secondary, fontSize = TvDimens.textHero, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
+        }
     }
 }
 
@@ -162,7 +198,6 @@ private fun DetailActions(d: HGSeriesDetail, progress: app.iduanju.data.WatchPro
     val lib = IdjApp.instance.library
     val toast = LocalTvToast.current
     val overlays = LocalTvOverlayHost.current
-    val registry = LocalTvRegistry.current
     var favoriteTick by remember { mutableStateOf(0) }
     val isFavorite = remember(favoriteTick) { lib.isFavorite(d.seriesId) }
     Row(Modifier.padding(vertical = TvDimens.spaceXs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TvDimens.spaceMd)) {
@@ -205,17 +240,19 @@ private fun IntroBody(desc: String) {
 
 /** 选集区：线路 → 区间 → 正序 / 倒序 → 网格；区间默认定位到当前集所在分组，状态按页面记忆保留。 */
 @Composable
-private fun DetailEpisodes(d: HGSeriesDetail, memory: app.iduanju.ui.tv.focus.TvPageMemory, open: (String) -> Unit, onPlay: (Int) -> Unit) {
+private fun DetailEpisodes(d: HGSeriesDetail, memory: app.iduanju.ui.tv.focus.TvPageMemory, onPlay: (String?, Int) -> Unit) {
     val progress = IdjApp.instance.library.progress(d.seriesId)
     val lines = remember(d) { tvEpisodeLines(d) }
-    val picker = TvMemory.stateOf(memory, "picker") { androidx.compose.runtime.mutableStateOf(defaultPickerState(d, progress?.episodeNumber ?: 0)) }
+    val picker = TvMemory.stateOf(memory, "picker") { androidx.compose.runtime.mutableStateOf(defaultPickerState(d, progress?.episodeNumber ?: 0, IdjApp.instance.library.preferredLine(d.seriesId))) }
     val total = lines.sumOf { it.episodes.size }.let { if (d.totalEps > 0) d.totalEps else it }
     Column(Modifier.padding(top = TvDimens.spaceXxl), verticalArrangement = Arrangement.spacedBy(TvDimens.spaceMd)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TvSectionTitle("全部选集（$total）", Modifier.weight(1f))
             Text(progress?.let { "看到第 ${it.episodeNumber} 集 · " }.orEmpty() + "全${d.totalEps}集", color = IdjThemeColors.secondary, fontSize = TvDimens.textMeta)
         }
-        TvEpisodePicker(lines, picker.value, "detail", progress?.episodeNumber ?: 0, onChange = { picker.value = it }, onPick = { onPlay(it.ep) })
+        TvEpisodePicker(lines, picker.value, "detail", progress?.episodeNumber ?: 0, onChange = { picker.value = it }, onPick = { line, ep ->
+            onPlay(line.id.takeIf { id -> d.lines.any { it.id == id && it.episodes.isNotEmpty() } }, ep.ep)
+        })
         Spacer(Modifier.height(TvDimens.spaceXxl))
     }
 }

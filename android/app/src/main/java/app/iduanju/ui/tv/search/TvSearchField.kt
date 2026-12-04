@@ -9,12 +9,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,13 +27,13 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import app.iduanju.ui.theme.IdjThemeColors
 import app.iduanju.ui.tv.TvKey
 import app.iduanju.ui.tv.components.TvButton
 import app.iduanju.ui.tv.components.TvChip
+import app.iduanju.ui.tv.components.TvEllipsis
 import app.iduanju.ui.tv.components.TvIcon
 import app.iduanju.ui.tv.components.TvIconView
 import app.iduanju.ui.tv.focus.LocalTvHooks
@@ -56,12 +54,14 @@ private const val AUTOSUBMIT_DELAY_MS = 400L
 /** 输入内容变化后自动搜索（原型是输入即结果）；输入法打开时不打断。 */
 @Composable
 fun SearchAutoSubmit(vm: TvSearchState, sources: List<app.iduanju.ui.tv.source.TvSource>) {
-    LaunchedEffect(vm.query) {
+    LaunchedEffect(vm.query.trim(), vm.sourceId, sources, vm.submitVersion) {
         kotlinx.coroutines.delay(AUTOSUBMIT_DELAY_MS)
-        vm.loadSuggestions(sources)
         vm.search(sources)
     }
-    LaunchedEffect(vm.sourceId, sources) { vm.search(sources) }
+    LaunchedEffect(vm.query.trim(), vm.sourceId, sources, vm.submitVersion) {
+        kotlinx.coroutines.delay(AUTOSUBMIT_DELAY_MS)
+        vm.loadSuggestions(sources)
+    }
 }
 
 /**
@@ -73,7 +73,7 @@ fun SearchField(vm: TvSearchState, placeholder: String, onSubmit: () -> Unit) {
     val hooks = LocalTvHooks.current
     val keyboard = LocalSoftwareKeyboardController.current
     hooks.isTextInputActive = vm.isEditing
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TvDimens.spaceMd)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TvDimens.spaceMd)) {
         Box(Modifier.weight(1f)) {
             if (vm.isEditing) TextField(vm, placeholder, keyboard, onSubmit)
             else FieldButton(vm, placeholder) { vm.isEditing = true }
@@ -92,7 +92,7 @@ private fun FieldButton(vm: TvSearchState, placeholder: String, onClick: () -> U
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TvDimens.spaceSm),
     ) {
         TvIconView(TvIcon.Search, tint = if (focus.focused) IdjThemeColors.bg else IdjThemeColors.secondary)
-        Text(vm.query.ifEmpty { placeholder }, color = if (vm.query.isEmpty() && !focus.focused) IdjThemeColors.secondary else tint, fontSize = TvDimens.textBody, maxLines = 1)
+        TvEllipsis(vm.query.ifEmpty { placeholder }, color = if (vm.query.isEmpty() && !focus.focused) IdjThemeColors.secondary else tint, fontSize = TvDimens.textBody, modifier = Modifier.weight(1f))
     }
 }
 
@@ -123,17 +123,19 @@ private fun FieldDecoration(placeholder: String, isEmpty: Boolean, inner: @Compo
     val c = IdjThemeColors
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TvDimens.spaceSm)) {
         TvIconView(TvIcon.Search, tint = c.bg)
-        if (isEmpty) Text(placeholder, color = c.bg.copy(alpha = 0.6f), fontSize = TvDimens.textBody, maxLines = 1)
-        inner()
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (isEmpty) TvEllipsis(placeholder, color = c.bg.copy(alpha = 0.6f), fontSize = TvDimens.textBody)
+            inner()
+        }
     }
 }
 
 /** 联想列表（PluginVideo.suggestions）：按 OK 填入输入框并搜索。 */
 @Composable
-fun SearchSuggestions(vm: TvSearchState, onPick: (String) -> Unit) {
-    if (vm.query.isBlank() || vm.suggestions.isEmpty()) return
+fun SearchSuggestions(suggestions: List<app.iduanju.core.hongguo.HGSeries>, onPick: (String) -> Unit) {
+    if (suggestions.isEmpty()) return
     Column(Modifier.padding(top = TvDimens.spaceMd), verticalArrangement = Arrangement.spacedBy(TvDimens.spaceXs)) {
-        vm.suggestions.forEachIndexed { index, s ->
+        suggestions.forEachIndexed { index, s ->
             TvChip(key = "search:suggest:$index", label = s.title, onClick = { onPick(s.title) }, zone = "search:suggest", modifier = Modifier.fillMaxWidth())
         }
     }

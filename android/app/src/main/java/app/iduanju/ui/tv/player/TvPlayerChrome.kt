@@ -19,10 +19,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -53,16 +53,17 @@ class TvPlayerHandlers(
     val onSpeed: () -> Unit,
     val onQuality: () -> Unit,
     val onFavorite: () -> Unit,
+    val onDanmaku: () -> Unit = {},
 )
 
 /** 播放器控件层（原型 PlayerChrome）：顶栏徽标、中央状态与提示、底栏控件与进度条。 */
 @Composable
-fun TvPlayerChrome(session: PlayerSession, handlers: TvPlayerHandlers, modifier: Modifier = Modifier) {
+fun TvPlayerChrome(session: PlayerSession, handlers: TvPlayerHandlers, modifier: Modifier = Modifier, danmakuEnabled: Boolean = false) {
     Box(modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().height(96.dp).background(TopScrim))
         TvPlayerBadges(session, Modifier.align(Alignment.TopStart).padding(horizontal = TvDimens.safeX, vertical = TvDimens.safeY))
         TvPlayerCenter(session, Modifier.align(Alignment.Center))
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(BottomScrim)) { TvPlayerBottom(session, handlers) }
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(BottomScrim)) { TvPlayerBottom(session, handlers, danmakuEnabled) }
     }
 }
 
@@ -107,7 +108,7 @@ private fun TvPlayerCenter(session: PlayerSession, modifier: Modifier) {
 }
 
 @Composable
-private fun TvPlayerBottom(session: PlayerSession, handlers: TvPlayerHandlers) {
+private fun TvPlayerBottom(session: PlayerSession, handlers: TvPlayerHandlers, danmakuEnabled: Boolean) {
     val detail = session.detail
     val total = session.episodes.size
     Column(Modifier.fillMaxWidth().padding(horizontal = TvDimens.safeX).padding(top = TvDimens.spaceMd, bottom = TvDimens.safeY)) {
@@ -117,7 +118,7 @@ private fun TvPlayerBottom(session: PlayerSession, handlers: TvPlayerHandlers) {
         )
         Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(detail?.title.orEmpty(), color = Color.White, fontSize = TvDimens.textHero, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
-            TvTransportRow(session, handlers)
+            TvTransportRow(session, handlers, danmakuEnabled)
         }
         TvSeekBar(session, Modifier.fillMaxWidth().padding(top = TvDimens.spaceSm))
         TvTimes(session)
@@ -126,7 +127,7 @@ private fun TvPlayerBottom(session: PlayerSession, handlers: TvPlayerHandlers) {
 
 /** 圆钮：后退 10 秒 / 播放暂停 / 前进 10 秒；胶囊：选集 / 倍速 / 画质 / 收藏。 */
 @Composable
-private fun TvTransportRow(session: PlayerSession, handlers: TvPlayerHandlers) {
+private fun TvTransportRow(session: PlayerSession, handlers: TvPlayerHandlers, danmakuEnabled: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TvDimens.spaceMd)) {
         TvTransportButton("player:back10", TvIcon.Replay, "后退 10 秒") { session.seekBy(-SEEK_STEP_MS) }
         TvTransportButton("player:toggle", if (session.playing) TvIcon.Pause else TvIcon.Play, "播放 / 暂停") { session.togglePlay() }
@@ -135,6 +136,9 @@ private fun TvTransportRow(session: PlayerSession, handlers: TvPlayerHandlers) {
         TvPillButton("player:episodes", TvIcon.Episodes, "选集", handlers.onEpisodes)
         TvPillButton("player:speed", TvIcon.Speed, speedText(session.speed), handlers.onSpeed)
         TvPillButton("player:quality", TvIcon.Quality, session.quality?.uppercase() ?: "画质", handlers.onQuality)
+        if (session.danmakuCapable && !session.channelList) {
+            TvPillButton("player:danmaku", null, if (danmakuEnabled) "弹幕开" else "弹幕关", handlers.onDanmaku)
+        }
         val isFavorite = app.iduanju.IdjApp.instance.library.isFavorite(session.seriesId)
         TvPillButton("player:favorite", if (isFavorite) TvIcon.Heart else TvIcon.HeartOutline, if (isFavorite) "已收藏" else "收藏", handlers.onFavorite)
     }
@@ -152,7 +156,7 @@ private fun TvTransportButton(key: String, icon: TvIcon, label: String, onClick:
 }
 
 @Composable
-private fun TvPillButton(key: String, icon: TvIcon, label: String, onClick: () -> Unit) {
+private fun TvPillButton(key: String, icon: TvIcon?, label: String, onClick: () -> Unit) {
     val focus = tvFocus(key = key, onClick = onClick, shape = Pill, zone = "player:controls")
     val bg = if (focus.focused) IdjThemeColors.text else PillBg
     val tint = if (focus.focused) IdjThemeColors.bg else Color.White
@@ -161,7 +165,7 @@ private fun TvPillButton(key: String, icon: TvIcon, label: String, onClick: () -
         focus.modifier.height(TvDimens.controlHeight).background(bg, Pill).then(stroke).padding(horizontal = TvDimens.spaceMd),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TvDimens.spaceXs),
     ) {
-        TvIconView(icon, tint = tint)
+        if (icon != null) TvIconView(icon, tint = tint)
         Text(label, color = tint, fontSize = TvDimens.textBody, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
@@ -169,28 +173,22 @@ private fun TvPillButton(key: String, icon: TvIcon, label: String, onClick: () -
 /** 进度条：焦点在它上面时左右键拖动进度（由 TvPlayerKeys 分流）；读取会话时钟。 */
 @Composable
 private fun TvSeekBar(session: PlayerSession, modifier: Modifier) {
-    val focus = tvFocus(key = SEEK_KEY, onClick = { session.togglePlay() }, shape = Pill, zone = "player:controls")
     val dur = session.clock.dur
+    if (dur <= 0L) return
+    val focus = tvFocus(key = SEEK_KEY, onClick = { session.togglePlay() }, shape = Pill, zone = "player:controls")
     val ratio = if (dur > 0L) (session.clock.pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
     val trackHeight = if (focus.focused) 6.dp else 4.dp
     val thumbSize = if (focus.focused) 14.dp else 10.dp
     Box(focus.modifier.then(modifier).height(14.dp), contentAlignment = Alignment.CenterStart) {
         Box(Modifier.fillMaxWidth().height(trackHeight).background(TrackColor, Pill).align(Alignment.CenterStart))
         Box(Modifier.fillMaxWidth(ratio).height(trackHeight).background(IdjThemeColors.accent, Pill).align(Alignment.CenterStart))
-        Box(Modifier.size(thumbSize).thumbOffset(ratio).background(Color.White, CircleShape))
-    }
-}
-
-/** 把滑块按进度比例放到轨道上。 */
-private fun Modifier.thumbOffset(ratio: Float): Modifier = layout { measurable, constraints ->
-    val placeable = measurable.measure(constraints)
-    layout(placeable.width, placeable.height) {
-        placeable.placeRelative(((constraints.maxWidth - placeable.width) * ratio).toInt(), 0)
+        Box(Modifier.align(BiasAlignment(2f * ratio - 1f, 0f)).size(thumbSize).background(Color.White, CircleShape))
     }
 }
 
 @Composable
 private fun TvTimes(session: PlayerSession) {
+    if (session.clock.dur <= 0L) return
     val remain = (session.clock.dur - session.clock.pos).coerceAtLeast(0L)
     Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(fmtClock(session.clock.pos), color = Color.White, fontSize = TvDimens.textSmall)

@@ -39,11 +39,8 @@ class PluginVideo(val inst: PluginInstance, private val extraDomains: List<Strin
         return if (o.optString("type") in setOf("stripes", "aes", "xor")) o else null
     }
 
-    private fun cover(u: String, headers: Map<String, String> = emptyMap(), transform: JSONObject? = null): String {
-        val h = runCatching { java.net.URI(u).host }.getOrNull() ?: return ""
-        if (!media.allows(h) || NetGuard.isIPLiteral(h)) return ""
-        return if (headers.isNotEmpty() || transform != null) PluginMedia.ref(pid, u, headers, transform) else u
-    }
+    private fun cover(u: String, headers: Map<String, String> = emptyMap(), transform: JSONObject? = null): String =
+        imageRef(media, pid, u, headers, transform)
 
     private fun series(o: JSONObject): HGSeries? {
         val id = PluginOut.s(o.opt("id")); val title = PluginOut.s(o.opt("title"), 200)
@@ -459,6 +456,18 @@ class PluginVideo(val inst: PluginInstance, private val extraDomains: List<Strin
     }
 
     companion object {
+        internal fun imageRef(
+            media: DomainPolicy, pid: String, url: String,
+            headers: Map<String, String> = emptyMap(), transform: JSONObject? = null,
+        ): String {
+            val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return ""
+            val host = uri.host ?: return ""
+            if (uri.scheme !in setOf("http", "https") || uri.rawUserInfo != null ||
+                !media.allows(host) || NetGuard.isIPLiteral(host)) return ""
+            // Even headerless images need the plugin fetcher's per-hop checks and image negotiation.
+            return PluginMedia.ref(pid, url, headers, transform)
+        }
+
         internal fun parseBlocks(
             raw: Any?,
             media: DomainPolicy,
@@ -473,11 +482,6 @@ class PluginVideo(val inst: PluginInstance, private val extraDomains: List<Strin
                 val o = v as? JSONObject ?: return null
                 return if (o.optString("type") in setOf("stripes", "aes", "xor")) o else null
             }
-            fun safeImage(u: String, headers: Map<String, String> = emptyMap(), transform: JSONObject? = null): String {
-                val h = runCatching { java.net.URI(u).host }.getOrNull() ?: return ""
-                if (!media.allows(h) || NetGuard.isIPLiteral(h)) return ""
-                return if (headers.isNotEmpty() || transform != null) PluginMedia.ref(pid, u, headers, transform) else u
-            }
             val out = ArrayList<HGDetailBlock>()
             for ((idx, item) in list.withIndex()) {
                 when (PluginOut.s(item.opt("type"), 20).lowercase()) {
@@ -489,7 +493,7 @@ class PluginVideo(val inst: PluginInstance, private val extraDomains: List<Strin
                     }
                     "image" -> {
                         val u = PluginOut.url(item.opt("url"))
-                        val ref = safeImage(u, PluginOut.headers(item.opt("headers")), transformOfObj(item.opt("transform")))
+                        val ref = imageRef(media, pid, u, PluginOut.headers(item.opt("headers")), transformOfObj(item.opt("transform")))
                         if (ref.isEmpty()) continue
                         val caption = PluginOut.s(item.opt("caption"), 300).ifEmpty { null }
                         if (caption != null && ContentFilter.isBlocked(listOf(caption))) continue
@@ -511,8 +515,8 @@ class PluginVideo(val inst: PluginInstance, private val extraDomains: List<Strin
                         }
                         val posterUrl = PluginOut.url(item.opt("poster"))
                         val posterRef = if (posterUrl.isNotEmpty()) {
-                            safeImage(
-                                posterUrl,
+                            imageRef(
+                                media, pid, posterUrl,
                                 PluginOut.headers(item.opt("posterHeaders") ?: item.opt("headers")),
                                 transformOfObj(item.opt("posterTransform") ?: item.opt("transform")),
                             ).ifEmpty { null }

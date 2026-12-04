@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +27,8 @@ import app.iduanju.ui.theme.IdjThemeColors
 import app.iduanju.ui.tv.components.TvChip
 import app.iduanju.ui.tv.components.TvChipRow
 import app.iduanju.ui.tv.components.TvEmptyState
+import app.iduanju.ui.tv.components.TvIcon
+import app.iduanju.ui.tv.components.TvIconView
 import app.iduanju.ui.tv.components.TvRankBadge
 import app.iduanju.ui.tv.components.TvTagRow
 import app.iduanju.ui.tv.focus.tvFocus
@@ -63,13 +64,14 @@ fun DiscoverPodiumCard(series: HGSeries, rank: Int, onOpen: (String) -> Unit, mo
     val sub = if (focus.focused) c.elevated else c.secondary
     Row(focus.modifier.then(modifier).fillMaxWidth().clip(RoundedCornerShape(TvDimens.cardRadius)).background(bg).padding(TvDimens.spaceMd), horizontalArrangement = Arrangement.spacedBy(TvDimens.spaceLg)) {
         Box(Modifier.width(PODIUM_POSTER_WIDTH_DP.dp).height((PODIUM_POSTER_WIDTH_DP * 4f / 3f).dp).clip(RoundedCornerShape(TvDimens.posterRadius)).background(c.elevated)) {
+            TvIconView(TvIcon.Movie, Modifier.align(Alignment.Center), tint = c.secondary)
             AsyncImage(series.cover, null, Modifier.size(PODIUM_POSTER_WIDTH_DP.dp, (PODIUM_POSTER_WIDTH_DP * 4f / 3f).dp), contentScale = ContentScale.Crop)
             TvRankBadge(rank, Modifier.align(Alignment.TopStart).padding(4.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TvDimens.spaceXs)) {
             Text(series.title, color = tint, fontSize = TvDimens.textTitle, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             TvTagRow(series.tags, limit = TAG_LIMIT)
-            Text(heatLabel(series), color = c.accentWarm, fontSize = TvDimens.textSmall)
+            if (series.playCount > 0) Text(heatLabel(series), color = if (focus.focused) sub else c.accentWarm, fontSize = TvDimens.textSmall)
             Text(series.subtitle ?: series.tags.firstOrNull().orEmpty(), color = sub, fontSize = TvDimens.textSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -89,6 +91,7 @@ fun DiscoverRankRow(series: HGSeries, rank: Int, onOpen: (String) -> Unit, modif
     ) {
         Text(rank.toString(), color = c.rankColor(rank), fontSize = TvDimens.textTitle, fontWeight = FontWeight.ExtraBold, modifier = Modifier.width(20.dp))
         Box(Modifier.width(RANK_THUMB_WIDTH_DP.dp).height((RANK_THUMB_WIDTH_DP * 4f / 3f).dp).clip(RoundedCornerShape(TvDimens.cellRadius)).background(c.elevated)) {
+            TvIconView(TvIcon.Movie, Modifier.align(Alignment.Center), tint = c.secondary)
             AsyncImage(series.cover, null, Modifier.size(RANK_THUMB_WIDTH_DP.dp, (RANK_THUMB_WIDTH_DP * 4f / 3f).dp), contentScale = ContentScale.Crop)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -96,7 +99,7 @@ fun DiscoverRankRow(series: HGSeries, rank: Int, onOpen: (String) -> Unit, modif
             TvTagRow(series.tags, limit = TAG_LIMIT)
             Row(horizontalArrangement = Arrangement.spacedBy(TvDimens.spaceMd)) {
                 Text(series.subtitle.orEmpty(), color = sub, fontSize = TvDimens.textSmall)
-                Text(heatLabel(series), color = sub, fontSize = TvDimens.textSmall)
+                if (series.playCount > 0) Text(heatLabel(series), color = sub, fontSize = TvDimens.textSmall)
             }
         }
     }

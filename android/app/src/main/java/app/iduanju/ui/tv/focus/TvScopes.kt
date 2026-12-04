@@ -8,7 +8,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import app.iduanju.ui.tv.TvKey
@@ -78,6 +77,8 @@ class TvKeyDispatcher(
         val key = TvKeys.from(event) ?: return false
         if (hooks.isTextInputActive && (key is TvKey.Move || key == TvKey.Ok)) return false
         if (!TvKeys.isKeyDown(event)) return true
+        // One press must not open a sheet and then activate an item as focus moves into it.
+        if (event.nativeKeyEvent.repeatCount > 0 && (key == TvKey.Ok || key == TvKey.Back)) return true
         if (overlayKeys()?.invoke(event) == true) return true
         if (hooks.pageKeys?.invoke(event) == true) return true
         return when (key) {
@@ -98,7 +99,7 @@ class TvKeyDispatcher(
     }
 
     private fun activate(): Boolean {
-        registry.current?.onClick?.invoke()
+        registry.current?.takeIf { it.scope === registry.activeScope }?.onClick?.invoke()
         return true
     }
 }

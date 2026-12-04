@@ -81,6 +81,7 @@ jobs:
           m = re.search(r"package: name='app.iduanju' versionCode='(\d+)' versionName='([\d.]+)-android'", badging)
           assert m, 'Unexpected APK package/version'
           code, android_version = m.groups()
+          assert int(code) > 1510, 'APK must upgrade distributed Android build 1510'
           ipa_files = list(pathlib.Path('dist/ios').glob('*.ipa'))
           assert len(ipa_files) == 1
           ipa = ipa_files[0]

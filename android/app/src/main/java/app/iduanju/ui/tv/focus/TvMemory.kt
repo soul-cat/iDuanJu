@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** 一个页面（或路由实例）的记忆：最后停留的焦点、各分区的停留位置、页面级状态对象。 */
 @Stable
@@ -96,8 +97,8 @@ fun TvPage(
             return@LaunchedEffect
         }
         val wanted = memory.focusKey?.takeIf { visitedBefore } ?: initialFocus()
-        val target = waitForTarget(registry, wanted)
-        if (target != null) registry.requestFocus(target)
+        val target = waitForTarget(registry, wanted, initialFocus)
+        if (registry.activeScope === scope && registry.current?.scope !== scope) registry.requestFocus(target)
     }
     CompositionLocalProvider(LocalTvFocusScope provides scope, LocalTvPageMemory provides memory) {
         Box(modifier, content = { content(memory) })
@@ -105,10 +106,15 @@ fun TvPage(
 }
 
 /** 等待目标节点附加；目标不存在或从未出现时退回作用域内第一个可见节点。 */
-private suspend fun waitForTarget(registry: TvFocusRegistry, wanted: String?): String? {
+private suspend fun waitForTarget(registry: TvFocusRegistry, wanted: String?, initialFocus: () -> String?): String {
     if (wanted != null) {
-        val attached = snapshotFlow { registry.nodesVersion; registry.find(wanted)?.takeIf { it.isAttached } }.filterNotNull().first()
-        return attached.key
+        withTimeoutOrNull(1_000L) {
+            snapshotFlow { registry.nodesVersion; registry.find(wanted)?.takeIf { it.isAttached }?.key }.filterNotNull().first()
+        }?.let { return it }
     }
-    return snapshotFlow { registry.nodesVersion; registry.liveNodes().firstOrNull()?.key }.filterNotNull().first()
+    return snapshotFlow {
+        registry.nodesVersion
+        initialFocus()?.let { registry.find(it)?.takeIf { node -> node.isAttached }?.key }
+            ?: registry.liveNodes().firstOrNull()?.key
+    }.filterNotNull().first()
 }

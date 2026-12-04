@@ -82,16 +82,19 @@ jobs:
       # Chaquopy compiles the bundled Python sources with the same minor version it embeds.
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.8'
       - name: Restore distribution signing key
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE" ]; then
-            printf '%s' "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/iduanju.jks"
-            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/iduanju.jks" >> "$GITHUB_ENV"
-          fi
+          set -euo pipefail
+          : "${KEYSTORE:?Missing Android distribution keystore}"
+          : "${KEYSTORE_PASSWORD:?Missing Android distribution keystore password}"
+          umask 077
+          printf '%s' "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/iduanju.jks"
+          test -s "$RUNNER_TEMP/iduanju.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/iduanju.jks" >> "$GITHUB_ENV"
       - name: Build release APK
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -206,16 +209,12 @@ jobs:
           name: android-apk
           path: dist/android
       - name: Verify APK signature and manifest
-        env:
-          HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         shell: bash
         run: |
           set -euo pipefail
           TOOLS=$(find "${ANDROID_HOME}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           "$TOOLS/apksigner" verify --verbose --print-certs dist/android/app-release.apk > apk-signature.txt
-          if [ "$HAS_KEYSTORE" = "true" ]; then
-            grep -qi 'a0750fb0907f21febe1ea3658ac595f4578d18cf9a8627ad59adfea37037c9c4' apk-signature.txt
-          fi
+          grep -Eiq '^Signer #1 certificate SHA-256 digest: a0750fb0907f21febe1ea3658ac595f4578d18cf9a8627ad59adfea37037c9c4$' apk-signature.txt
           "$TOOLS/aapt" dump badging dist/android/app-release.apk > apk-manifest.txt
       - name: Verify IPA, derive tags, and compute checksums
         shell: bash
@@ -231,6 +230,7 @@ jobs:
           m = re.search(r"package: name='app.iduanju' versionCode='(\d+)' versionName='([\d.]+)-android'", badging)
           assert m, f'Unexpected APK package/version: {badging[:300]}'
           android_code, android_version = m.groups()
+          assert int(android_code) > 1510, 'APK must upgrade distributed Android build 1510'
 
           ipa_files = list(pathlib.Path('dist/ios').glob('*.ipa'))
           assert len(ipa_files) == 1, f'Expected one IPA, found {ipa_files}'
