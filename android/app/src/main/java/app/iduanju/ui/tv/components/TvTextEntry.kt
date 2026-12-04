@@ -65,13 +65,13 @@ data class TvTextEntrySpec(
 /** 一次输入会话：保留光标、输入法组合文本与编辑状态。 */
 class TvTextEntrySession(val spec: TvTextEntrySpec, initial: String) {
     var value by mutableStateOf(TextFieldValue(initial, selection = TextRange(initial.length)))
-    var isEditing by mutableStateOf(false)
+    var isEditing by mutableStateOf(true)
 }
 
 /** 打开系统输入法弹层；完成时先关闭弹层再回调，返回键取消时不回调。 */
 fun openTextEntry(host: TvOverlayHost, spec: TvTextEntrySpec) {
     val session = TvTextEntrySession(spec, spec.value)
-    host.open(TvOverlaySpec(spec.title, HINT, TvOverlayVariant.Center, autofocusKey = FIELD_KEY) {
+    host.open(TvOverlaySpec(spec.title, HINT, TvOverlayVariant.Center, managesOwnFocus = true) {
         TvTextEntryBody(session, host)
     })
 }

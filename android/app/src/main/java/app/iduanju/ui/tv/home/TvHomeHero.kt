@@ -48,6 +48,7 @@ import app.iduanju.ui.tv.components.TvButton
 import app.iduanju.ui.tv.components.TvIcon
 import app.iduanju.ui.tv.components.TvIconView
 import app.iduanju.ui.tv.components.TvProgressBar
+import app.iduanju.ui.tv.components.TvSkeletonBlock
 import app.iduanju.ui.tv.components.TvTagRow
 import app.iduanju.ui.tv.focus.TvFocusRegistry
 import app.iduanju.ui.tv.focus.tvFocus
@@ -94,6 +95,22 @@ fun HeroAutoplay(state: TvHomeState, registry: TvFocusRegistry, count: Int, isPa
         if (count <= 1 || inHero || isPaused) return@LaunchedEffect
         delay(HERO_AUTOPLAY_MS)
         state.moveHero(count, HeroMotion.Auto)
+    }
+}
+
+@Composable
+internal fun HomeHeroSkeleton() {
+    Row(
+        Modifier.fillMaxWidth().padding(top = TvDimens.spaceLg)
+            .background(IdjThemeColors.surface, HeroShape).padding(TvDimens.spaceLg),
+        horizontalArrangement = Arrangement.spacedBy(TvDimens.spaceXl),
+    ) {
+        TvSkeletonBlock(Modifier.width(HERO_POSTER_WIDTH_DP.dp).height(HeroPosterHeight), TvDimens.posterRadius)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TvDimens.spaceSm)) {
+            TvSkeletonBlock(Modifier.width(TvDimens.shelfMoreWidth).height(TvDimens.spaceMd))
+            TvSkeletonBlock(Modifier.width(TvDimens.wideCardWidth).height(TvDimens.spaceXxl))
+            TvSkeletonBlock(Modifier.width(TvDimens.posterWidth).height(TvDimens.spaceLg))
+        }
     }
 }
 

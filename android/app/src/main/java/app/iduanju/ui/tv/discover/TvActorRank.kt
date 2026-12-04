@@ -129,7 +129,11 @@ private fun ActorRankContent(source: TvSource, prefix: String) {
             }
         }
         when {
-            loading -> Text("正在加载剧星榜…", color = IdjThemeColors.secondary, fontSize = TvDimens.textMeta)
+            loading -> if (actors.isEmpty()) {
+                ActorPodiumSkeleton()
+            } else {
+                Text("正在加载剧星榜…", color = IdjThemeColors.secondary, fontSize = TvDimens.textMeta)
+            }
             error != null -> TvEmptyState(if (retryable) "无法加载剧星榜" else "此片源不支持剧星榜", message = error,
                 action = if (retryable) Triple("重试", "$prefix:retry", { scope.launch { load() }; Unit })
                     else Triple("片源管理", "$prefix:sources", { navigate(TvRoutes.SOURCES) }))
@@ -140,6 +144,33 @@ private fun ActorRankContent(source: TvSource, prefix: String) {
             TvButton(key = "$prefix:more", text = if (loading) "加载中…" else "加载更多演员", onClick = {
                 if (!loading) scope.launch { load() }
             })
+        }
+    }
+}
+
+private const val ACTOR_PODIUM_SIZE = 3
+private val ActorPodiumAvatarSize = 62.dp
+private const val ACTOR_SCORE_WIDTH = 0.6f
+
+@Composable
+private fun ActorPodiumSkeleton() {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TvDimens.spaceLg)) {
+        repeat(ACTOR_PODIUM_SIZE) { ActorPodiumSkeletonCard(Modifier.weight(1f)) }
+    }
+}
+
+@Composable
+private fun ActorPodiumSkeletonCard(modifier: Modifier) {
+    Row(
+        modifier.background(IdjThemeColors.surface, RoundedCornerShape(TvDimens.cardRadius)).padding(TvDimens.spaceMd),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(TvDimens.spaceMd),
+    ) {
+        TvSkeletonBlock(Modifier.size(TvDimens.spaceMd, TvDimens.spaceLg))
+        TvSkeletonBlock(Modifier.size(ActorPodiumAvatarSize), ActorPodiumAvatarSize / 2)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TvDimens.spaceXs)) {
+            TvSkeletonBlock(Modifier.fillMaxWidth().height(TvDimens.spaceLg))
+            TvSkeletonBlock(Modifier.fillMaxWidth(ACTOR_SCORE_WIDTH).height(TvDimens.spaceMd))
         }
     }
 }
@@ -156,7 +187,7 @@ private fun ActorRow(actors: List<HGRankedActor>, prefix: String, podium: Boolea
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TvDimens.spaceMd)) {
                 Text(actor.rank.toString(), color = if (focus.focused) c.bg else c.rankColor(actor.rank),
                     fontSize = TvDimens.textTitle, fontWeight = FontWeight.ExtraBold)
-                Box(Modifier.size(if (podium) 62.dp else 40.dp).clip(CircleShape).background(if (focus.focused) c.elevated else c.bg),
+                Box(Modifier.size(if (podium) ActorPodiumAvatarSize else 40.dp).clip(CircleShape).background(if (focus.focused) c.elevated else c.bg),
                     contentAlignment = Alignment.Center) {
                     Text(actor.name.take(1), color = c.secondary)
                     AsyncImage(actor.avatar, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

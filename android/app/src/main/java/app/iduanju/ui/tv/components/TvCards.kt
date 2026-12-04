@@ -69,8 +69,10 @@ fun TvPosterCard(
             HomeFmt.progress(series)?.let { TvPosterBadge(it, Modifier.align(Alignment.BottomStart).padding(5.dp)) }
             if (rank > 0) TvRankBadge(rank, Modifier.align(Alignment.TopStart).padding(4.dp))
         }
-        TvCardTitle(series.title, focus.focused)
-        TvEllipsis(meta ?: HomeFmt.meta(series), color = IdjThemeColors.secondary, fontSize = TvDimens.textSmall, modifier = Modifier.padding(top = 1.dp))
+        Column(Modifier.padding(horizontal = TvDimens.spaceXs).padding(bottom = TvDimens.spaceXs)) {
+            TvCardTitle(series.title, focus.focused)
+            TvEllipsis(meta ?: HomeFmt.meta(series), color = IdjThemeColors.secondary, fontSize = TvDimens.textSmall, modifier = Modifier.padding(top = 1.dp))
+        }
     }
 }
 

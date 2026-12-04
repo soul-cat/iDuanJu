@@ -5,7 +5,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import app.iduanju.ui.player.PlayerSession
 import app.iduanju.ui.player.speedText
-import app.iduanju.ui.tv.components.TvMenuList
 import app.iduanju.ui.tv.components.TvMenuOption
 import app.iduanju.ui.tv.components.TvOverlay
 import app.iduanju.ui.tv.components.TvOverlayHost
@@ -53,16 +52,21 @@ internal class TvPlayerPanels(private val host: TvOverlayHost, private val sessi
         val options = PLAYER_SPEEDS.map { speed ->
             TvMenuOption("speed:$speed", speedText(speed), isSelected = speed == session.speed) { session.applySpeed(speed) }
         }
-        open(TvOverlaySpec("倍速", "选 1.0× 即恢复原速", autofocusKey = selectedKey(options), animateTransitions = false) {
-            TvMenuList("倍速", options)
+        open(TvOverlaySpec(
+            "倍速", "选 1.0× 即恢复原速", autofocusKey = SPEED_MENU_FOCUS_KEY,
+            animateTransitions = false, returnFocusKey = "player:speed",
+        ) {
+            TvPlayerMenu(SPEED_MENU_FOCUS_KEY, options)
         })
     }
 
     fun quality() {
-        // Keep rows and autofocus consistent while playback refreshes its streams/line.
         val options = qualityOptions()
-        open(TvOverlaySpec("画质与线路", "切换后保持集数与进度", autofocusKey = selectedKey(options), animateTransitions = false) {
-            TvMenuList("画质与线路", options)
+        open(TvOverlaySpec(
+            "画质与线路", "切换后保持集数与进度", autofocusKey = QUALITY_MENU_FOCUS_KEY,
+            animateTransitions = false, returnFocusKey = "player:quality",
+        ) {
+            TvPlayerMenu(QUALITY_MENU_FOCUS_KEY, options)
         })
     }
 
@@ -81,6 +85,4 @@ internal class TvPlayerPanels(private val host: TvOverlayHost, private val sessi
         }
         return (qualities + lines).ifEmpty { listOf(TvMenuOption("quality:none", "自动", isSelected = true) {}) }
     }
-
-    private fun selectedKey(options: List<TvMenuOption>) = options.firstOrNull { it.isSelected }?.let { "menu:${it.key}" }
 }

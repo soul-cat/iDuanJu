@@ -48,6 +48,7 @@ import app.iduanju.ui.tv.components.TvIconButton
 import app.iduanju.ui.tv.components.TvOverlayVariant
 import app.iduanju.ui.tv.components.TvProgressBar
 import app.iduanju.ui.tv.components.TvSectionTitle
+import app.iduanju.ui.tv.components.TvSkeletonBlock
 import app.iduanju.ui.tv.components.TvTagRow
 import app.iduanju.ui.tv.focus.LocalTvToast
 import app.iduanju.ui.tv.focus.LocalTvRegistry
@@ -69,6 +70,9 @@ private const val ACTIONS_ZONE = "detail:actions"
 private val DetailActionShape = RoundedCornerShape(50)
 private val PosterShape = RoundedCornerShape(TvDimens.posterRadius)
 private val ActionSize = 40.dp
+private val PlayMinWidth = 168.dp
+private const val DETAIL_TITLE_FRACTION = 0.62f
+private const val DETAIL_DESC_FRACTION = 0.78f
 
 /**
  * 详情页（原型 detail.js）：左海报右信息，主按钮三态 + 收藏 + 简介，下方直接是选集区。
@@ -131,9 +135,26 @@ private suspend fun loadDetail(seriesId: String, set: (HGSeriesDetail) -> Unit):
 
 @Composable
 private fun DetailLoading(error: String?, retry: () -> Unit) {
+    if (error == null) {
+        DetailSkeleton()
+        return
+    }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        if (error == null) Text("加载中…", color = IdjThemeColors.secondary, fontSize = TvDimens.textBody)
-        else app.iduanju.ui.tv.components.TvEmptyState(title = "加载失败", message = error, action = Triple("重试", RETRY_KEY, retry))
+        app.iduanju.ui.tv.components.TvEmptyState(title = "加载失败", message = error, action = Triple("重试", RETRY_KEY, retry))
+    }
+}
+
+@Composable
+private fun DetailSkeleton() {
+    Row(Modifier.padding(top = TvDimens.spaceXxl).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TvDimens.spaceXxl)) {
+        TvSkeletonBlock(Modifier.width(POSTER_WIDTH_DP.dp).aspectRatio(3f / 4f), TvDimens.posterRadius)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TvDimens.spaceSm)) {
+            TvSkeletonBlock(Modifier.width(TvDimens.shelfMoreWidth).height(TvDimens.spaceLg))
+            TvSkeletonBlock(Modifier.fillMaxWidth(DETAIL_TITLE_FRACTION).height(TvDimens.spaceXxl))
+            TvSkeletonBlock(Modifier.width(TvDimens.wideCardWidth).height(TvDimens.spaceLg))
+            TvSkeletonBlock(Modifier.width(PlayMinWidth).height(ActionSize), ActionSize / 2)
+            TvSkeletonBlock(Modifier.fillMaxWidth(DETAIL_DESC_FRACTION).height(TvDimens.spaceLg))
+        }
     }
 }
 
@@ -218,7 +239,7 @@ private fun PlayButton(label: String, fraction: Float, onClick: () -> Unit) {
     val focus = tvFocus(key = PLAY_KEY, onClick = onClick, shape = DetailActionShape, zone = ACTIONS_ZONE)
     val c = IdjThemeColors
     val bg = Brush.horizontalGradient(listOf(c.accent, Color(0xFFA8DF28)))
-    Row(focus.modifier.height(ActionSize).widthIn(min = 168.dp).background(bg, DetailActionShape).padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TvDimens.spaceSm)) {
+    Row(focus.modifier.height(ActionSize).widthIn(min = PlayMinWidth).background(bg, DetailActionShape).padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TvDimens.spaceSm)) {
         app.iduanju.ui.tv.components.TvIconView(TvIcon.Play, tint = c.onAccent, size = 18.dp)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(label, color = c.onAccent, fontSize = TvDimens.textBody, fontWeight = FontWeight.SemiBold)

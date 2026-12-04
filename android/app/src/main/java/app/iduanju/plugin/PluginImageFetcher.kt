@@ -37,7 +37,7 @@ class PluginImageFetcher(private val ref: String, private val options: Options) 
                 try {
                     val b = okhttp3.Request.Builder().url(url)
                         .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
-                        .header("Accept", if (android.os.Build.VERSION.SDK_INT < 31) "image/webp,image/jpeg,image/png,image/*;q=0.8" else "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+                        .header("Accept", app.iduanju.data.CoverImageFormat.accept())
                     r.headers.forEach { (k, v) -> if (k.lowercase() in app.iduanju.core.plugin.PluginOut.allowedHeaders) b.header(k, v) }
                     var challenge = false
                     http.newCall(b.build()).execute().use { resp ->

@@ -89,6 +89,21 @@ class TvSyncFlowTest {
         step("开启自动同步后返回「我的」，状态同步更新") { enableAutoSync() }
     }
 
+    @Test
+    fun serverUrlFieldKeepsFocusPastOverlayAutofocusTimeout() {
+        enterSyncPage()
+        ui.navigateTo("sync:field:serverUrl")
+        ui.press(Key.DirectionCenter)
+        ui.waitUntil(SYNC_TIMEOUT_MS) { ui.focusedTag() == "text:field" }
+        val verifyAfter = android.os.SystemClock.uptimeMillis() + INPUT_FOCUS_HOLD_MS
+        ui.waitUntil(SYNC_TIMEOUT_MS) { android.os.SystemClock.uptimeMillis() >= verifyAfter }
+        assertEquals("text:field", ui.focusedTag())
+    }
+
+    private companion object {
+        const val INPUT_FOCUS_HOLD_MS = 1_300L
+    }
+
     private fun enterSyncPage() {
         ui.pressUntil(Key.DirectionLeft, "进入侧栏") { it.startsWith("rail:") }
         ui.pressUntil(Key.DirectionDown, "侧栏「我的」") { it == "rail:mine" }
@@ -118,7 +133,7 @@ class TvSyncFlowTest {
 
     /** OK 调起系统输入法，通过标准文本输入语义填写并执行输入法完成键。 */
     private fun typeWithKeyboard(text: String, returnKey: String) {
-        ui.press(Key.DirectionCenter)
+        ui.waitUntil(SYNC_TIMEOUT_MS) { ui.focusedTag() == "text:field" }
         ui.onNodeWithTag("text:field").performTextInput(text)
         ui.onNodeWithTag("text:field").performImeAction()
         ui.waitUntil(SYNC_TIMEOUT_MS) { ui.focusedTag() == returnKey }

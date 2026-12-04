@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -58,12 +59,12 @@ class TvPlayerHandlers(
 
 /** 播放器控件层（原型 PlayerChrome）：顶栏徽标、中央状态与提示、底栏控件与进度条。 */
 @Composable
-fun TvPlayerChrome(session: PlayerSession, handlers: TvPlayerHandlers, modifier: Modifier = Modifier, danmakuEnabled: Boolean = false) {
-    Box(modifier.fillMaxSize()) {
+fun TvPlayerChrome(session: PlayerSession, handlers: TvPlayerHandlers, danmakuEnabled: Boolean, hasOverlay: Boolean) {
+    Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().height(96.dp).background(TopScrim))
         TvPlayerBadges(session, Modifier.align(Alignment.TopStart).padding(horizontal = TvDimens.safeX, vertical = TvDimens.safeY))
         TvPlayerCenter(session, Modifier.align(Alignment.Center))
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(BottomScrim)) { TvPlayerBottom(session, handlers, danmakuEnabled) }
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(BottomScrim)) { TvPlayerBottom(session, handlers, danmakuEnabled, hasOverlay) }
     }
 }
 
@@ -108,7 +109,7 @@ private fun TvPlayerCenter(session: PlayerSession, modifier: Modifier) {
 }
 
 @Composable
-private fun TvPlayerBottom(session: PlayerSession, handlers: TvPlayerHandlers, danmakuEnabled: Boolean) {
+private fun TvPlayerBottom(session: PlayerSession, handlers: TvPlayerHandlers, danmakuEnabled: Boolean, hasOverlay: Boolean) {
     val detail = session.detail
     val total = session.episodes.size
     Column(Modifier.fillMaxWidth().padding(horizontal = TvDimens.safeX).padding(top = TvDimens.spaceMd, bottom = TvDimens.safeY)) {
@@ -120,8 +121,8 @@ private fun TvPlayerBottom(session: PlayerSession, handlers: TvPlayerHandlers, d
             Text(detail?.title.orEmpty(), color = Color.White, fontSize = TvDimens.textHero, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
             TvTransportRow(session, handlers, danmakuEnabled)
         }
-        TvSeekBar(session, Modifier.fillMaxWidth().padding(top = TvDimens.spaceSm))
-        TvTimes(session)
+        TvSeekBar(session, Modifier.fillMaxWidth().padding(top = TvDimens.spaceSm), hasOverlay)
+        TvTimes(session, hasOverlay)
     }
 }
 
@@ -172,11 +173,11 @@ private fun TvPillButton(key: String, icon: TvIcon?, label: String, onClick: () 
 
 /** 进度条：焦点在它上面时左右键拖动进度（由 TvPlayerKeys 分流）；读取会话时钟。 */
 @Composable
-private fun TvSeekBar(session: PlayerSession, modifier: Modifier) {
+private fun TvSeekBar(session: PlayerSession, modifier: Modifier, hasOverlay: Boolean) {
     val dur = session.clock.dur
     if (dur <= 0L) return
     val focus = tvFocus(key = SEEK_KEY, onClick = { session.togglePlay() }, shape = Pill, zone = "player:controls")
-    val ratio = if (dur > 0L) (session.clock.pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
+    val ratio = (chromePosition(session, hasOverlay).toFloat() / dur).coerceIn(0f, 1f)
     val trackHeight = if (focus.focused) 6.dp else 4.dp
     val thumbSize = if (focus.focused) 14.dp else 10.dp
     Box(focus.modifier.then(modifier).height(14.dp), contentAlignment = Alignment.CenterStart) {
@@ -187,11 +188,18 @@ private fun TvSeekBar(session: PlayerSession, modifier: Modifier) {
 }
 
 @Composable
-private fun TvTimes(session: PlayerSession) {
-    if (session.clock.dur <= 0L) return
-    val remain = (session.clock.dur - session.clock.pos).coerceAtLeast(0L)
+private fun TvTimes(session: PlayerSession, hasOverlay: Boolean) {
+    val duration = session.clock.dur
+    if (duration <= 0L) return
+    val position = chromePosition(session, hasOverlay)
+    val remain = (duration - position).coerceAtLeast(0L)
     Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(fmtClock(session.clock.pos), color = Color.White, fontSize = TvDimens.textSmall)
+        Text(fmtClock(position), color = Color.White, fontSize = TvDimens.textSmall)
         Text("-${fmtClock(remain)}", color = Color.White, fontSize = TvDimens.textSmall)
     }
 }
+
+/** 弹层打开时保留底层控件和焦点目标，暂停刷新进度显示。 */
+@Composable
+private fun chromePosition(session: PlayerSession, hasOverlay: Boolean): Long =
+    if (hasOverlay) remember(session) { session.clock.pos } else session.clock.pos

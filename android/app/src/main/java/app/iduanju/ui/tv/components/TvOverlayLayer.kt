@@ -54,6 +54,13 @@ private val CenterSheetWidth = 368.dp
 /** 渲染最上层弹层：右侧抽屉或居中面板；打开后焦点只在弹层内移动。 */
 @Composable
 fun TvOverlayLayer(host: TvOverlayHost) {
+    val pending = host.pendingFocusRestore
+    LaunchedEffect(pending) {
+        if (pending != null) {
+            androidx.compose.runtime.withFrameNanos { }
+            host.restorePendingFocus(pending)
+        }
+    }
     val active = host.top
     val layer = active ?: host.lastClosed ?: return
     val registry = LocalTvRegistry.current
@@ -71,12 +78,12 @@ fun TvOverlayLayer(host: TvOverlayHost) {
             animateTransitions = layer.spec.animateTransitions,
         ) {
             LaunchedEffect(layer) {
-                if (host.top !== layer || registry.activeScope !== layer.scope || registry.current?.scope === layer.scope) {
+                if (layer.spec.managesOwnFocus || host.top !== layer || registry.activeScope !== layer.scope) {
                     return@LaunchedEffect
                 }
                 val target = waitForFocusable(registry, layer.scope, layer.spec.autofocusKey)
-                // The user may already have moved focus while the preferred row was attaching.
-                if (host.top === layer && registry.activeScope === layer.scope && registry.current?.scope !== layer.scope) {
+                androidx.compose.runtime.withFrameNanos { }
+                if (host.top === layer && registry.activeScope === layer.scope) {
                     registry.requestFocus(target)
                 }
             }
@@ -208,28 +215,33 @@ private fun TvCenterSheet(spec: TvOverlaySpec, modifier: Modifier) {
 @Composable
 fun TvMenuList(title: String, options: List<TvMenuOption>) {
     val host = LocalTvOverlayHost.current
-    // TvOverlayLayer owns autofocus; the menu rows must not race it for focus.
     Column(verticalArrangement = Arrangement.spacedBy(TvDimens.spaceXs)) {
         options.forEach { option ->
             key(option.key) {
-                val onClick = { host.closeTop(); option.onSelect() }
-                val focus = tvFocus(key = "menu:${option.key}", onClick = onClick, shape = RoundedCornerShape(11.dp))
-                val bg = if (focus.focused) IdjThemeColors.text else if (option.isSelected) Color.White.copy(alpha = 0.07f) else Color.Transparent
-                val label = if (focus.focused) IdjThemeColors.bg else IdjThemeColors.text
-                val detail = if (focus.focused) IdjThemeColors.elevated else IdjThemeColors.secondary
-                Row(
-                    focus.modifier.fillMaxWidth().background(bg, RoundedCornerShape(11.dp)).padding(horizontal = TvDimens.spaceLg, vertical = TvDimens.spaceMd),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(TvDimens.spaceSm),
-                ) {
-                    Box(Modifier.width(16.dp)) {
-                        if (option.isSelected) TvIconView(TvIcon.Check, tint = if (focus.focused) IdjThemeColors.bg else IdjThemeColors.accent)
-                    }
-                    Text(option.label, color = label, fontSize = TvDimens.textBody, modifier = Modifier.weight(1f))
-                    option.detail?.let { Text(it, color = detail, fontSize = TvDimens.textMeta) }
-                }
+                val focus = tvFocus("menu:${option.key}", { host.closeTop(); option.onSelect() }, shape = MenuRowShape)
+                TvMenuRow(option, focus.focused, focus.modifier)
             }
         }
+    }
+}
+
+private val MenuRowShape = RoundedCornerShape(11.dp)
+
+@Composable
+internal fun TvMenuRow(option: TvMenuOption, highlighted: Boolean, modifier: Modifier) {
+    val bg = if (highlighted) IdjThemeColors.text else if (option.isSelected) Color.White.copy(alpha = 0.07f) else Color.Transparent
+    val label = if (highlighted) IdjThemeColors.bg else IdjThemeColors.text
+    val detail = if (highlighted) IdjThemeColors.elevated else IdjThemeColors.secondary
+    Row(
+        modifier.fillMaxWidth().background(bg, MenuRowShape).padding(horizontal = TvDimens.spaceLg, vertical = TvDimens.spaceMd),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(TvDimens.spaceSm),
+    ) {
+        Box(Modifier.width(16.dp)) {
+            if (option.isSelected) TvIconView(TvIcon.Check, tint = if (highlighted) IdjThemeColors.bg else IdjThemeColors.accent)
+        }
+        Text(option.label, color = label, fontSize = TvDimens.textBody, modifier = Modifier.weight(1f))
+        option.detail?.let { Text(it, color = detail, fontSize = TvDimens.textMeta) }
     }
 }
 

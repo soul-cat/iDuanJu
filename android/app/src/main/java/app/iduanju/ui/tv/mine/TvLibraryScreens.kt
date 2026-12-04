@@ -93,7 +93,6 @@ private fun PageHeader(title: String, subtitle: String?, actions: (@Composable (
 private fun LibraryEmpty(key: String, title: String, message: String) {
     val navigate = LocalTvNavigate.current
     app.iduanju.ui.tv.components.TvEmptyState(title = title, message = message, action = Triple("去首页看看", key) {
-        app.iduanju.ui.tv.TvMemoryHolder.lastTab = TvRoutes.HOME
         navigate(TvRoutes.HOME)
     })
 }

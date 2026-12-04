@@ -9,12 +9,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.focus.FocusRequester
+import app.iduanju.BuildConfig
+import app.iduanju.ui.UiEvidence
 import app.iduanju.ui.tv.TvKey
 
 /** 一个页面的作用域：页面与弹层各一个，同一时刻只有激活作用域内的节点参与焦点搜索。 */
 @Stable
 class TvFocusScope {
     var catchAll: TvCatchAll? = null
+    internal var isPageFocusRestoreCancelled by mutableStateOf(false)
 }
 
 /** 全高入口容器（原型 data-nav-catch-all）：只能横向进入，内部上下移动不越界。 */
@@ -63,6 +66,7 @@ class TvFocusNode(
  */
 @Stable
 class TvFocusRegistry {
+    internal val memory = TvMemory()
     private val nodes = LinkedHashMap<String, TvFocusNode>()
     /** 注册表变更计数；snapshotFlow 读它才能在节点附加后重新评估。 */
     var nodesVersion by mutableIntStateOf(0)
@@ -108,6 +112,11 @@ class TvFocusRegistry {
 
     fun find(key: String?): TvFocusNode? = key?.let { nodes[it] }
 
+    internal fun returnFocusToRail(key: String) {
+        pageScope?.isPageFocusRestoreCancelled = true
+        requestFocus(key)
+    }
+
     /** 当前作用域内的全部可见节点。 */
     fun liveNodes(): List<TvFocusNode> {
         val scope = activeScope ?: return emptyList()
@@ -116,6 +125,7 @@ class TvFocusRegistry {
 
     fun noteFocused(key: String) {
         currentKey = key
+        if (BuildConfig.DEBUG) UiEvidence.onTvFocus?.invoke(key)
         nodes[key]?.zone?.let { zoneMemory[it] = key }
         onPageFocus?.invoke(key)
     }
@@ -130,5 +140,4 @@ class TvFocusRegistry {
         if (!node.isAttached || node.scope !== activeScope) return false
         return runCatching { node.requester.requestFocus() }.getOrDefault(false)
     }
-
 }

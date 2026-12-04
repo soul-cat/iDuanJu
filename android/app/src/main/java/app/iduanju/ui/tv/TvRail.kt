@@ -41,6 +41,8 @@ import app.iduanju.ui.tv.focus.LocalTvCatchAll
 import app.iduanju.ui.tv.focus.LocalTvFocusScope
 import app.iduanju.ui.tv.focus.LocalTvRegistry
 import app.iduanju.ui.tv.focus.RAIL_CATCH_ALL
+import app.iduanju.ui.tv.focus.TvFocusEngine
+import app.iduanju.ui.tv.focus.TvFocusRegistry
 import app.iduanju.ui.tv.focus.tvFocus
 import app.iduanju.ui.tv.theme.TvDimens
 
@@ -58,7 +60,7 @@ private val RailTabs = listOf(
 
 /**
  * 左侧导航栏（原型 js/ui/rail.js）：搜索 / 首页 / 找剧 / 我的。
- * 只能从左边进入，进入时落在当前 Tab；内部上下移动不越界；按右键回到内容区上次停留的位置。
+ * 从左边进来时落在当前 Tab。上下移动会切换 Tab，按右键或 OK 回到内容区。
  */
 @Composable
 fun TvRail(currentTab: String, onSelect: (String) -> Unit) {
@@ -67,7 +69,7 @@ fun TvRail(currentTab: String, onSelect: (String) -> Unit) {
     val latestOnSelect by rememberUpdatedState(onSelect)
     // 当前 Tab 即侧栏的记忆位置：从内容区左移进入时落在当前 Tab（须在页面挂好各自的分区记忆之后写入）
     SideEffect { registry.zoneMemory[RAIL_ZONE] = railKey(currentTab) }
-    RailPendingFocus(registry, railKey(currentTab))
+    RailPendingFocus(registry, currentTab)
     CompositionLocalProvider(LocalTvFocusScope provides pageScope, LocalTvCatchAll provides RAIL_CATCH_ALL) {
         Column(
             Modifier.fillMaxHeight().padding(start = TvDimens.railLeft, top = TvDimens.safeY, bottom = TvDimens.safeY),
@@ -80,14 +82,22 @@ fun TvRail(currentTab: String, onSelect: (String) -> Unit) {
 
 /** 切回首页后焦点停在侧栏目标 Tab：等节点附加后聚焦一次。 */
 @Composable
-private fun RailPendingFocus(registry: app.iduanju.ui.tv.focus.TvFocusRegistry, key: String) {
-    LaunchedEffect(key, registry.pendingRailFocus) {
+private fun RailPendingFocus(registry: TvFocusRegistry, route: String) {
+    LaunchedEffect(route, registry.pendingRailFocus) {
         val pending = registry.pendingRailFocus ?: return@LaunchedEffect
-        if (pending != key) return@LaunchedEffect
+        if (pending != railKey(route)) return@LaunchedEffect
+        val zones = registry.memory.page(route).zones
         val node = withTimeoutOrNull(RAIL_FOCUS_WAIT_MS) {
-            androidx.compose.runtime.snapshotFlow { registry.nodesVersion; registry.find(pending)?.takeIf { it.isAttached } }.filterNotNull().first()
+            snapshotFlow {
+                registry.nodesVersion
+                val scope = registry.pageScope
+                registry.find(pending)?.takeIf { it.isAttached && it.scope === scope && registry.zoneMemory === zones }
+            }.filterNotNull().first()
         }
-        if (node != null && registry.requestFocus(pending)) registry.pendingRailFocus = null
+        if (node == null || !registry.requestFocus(pending)) return@LaunchedEffect
+        // 节点切换作用域时可能保持 Compose 焦点，此时不会再收到焦点变化回调。
+        if (registry.currentKey != pending) registry.noteFocused(pending)
+        registry.pendingRailFocus = null
     }
 }
 
@@ -113,7 +123,16 @@ private fun RailBody(currentTab: String, onSelect: (String) -> Unit) {
 @Composable
 private fun RailItem(tab: RailTab, isCurrent: Boolean, onSelect: (String) -> Unit) {
     val key = railKey(tab.route)
-    val focus = tvFocus(key = key, onClick = { onSelect(tab.route) }, shape = RoundedCornerShape(TvDimens.cardRadius), zone = RAIL_ZONE, showFocusRing = false, scaleOnFocus = false)
+    val registry = LocalTvRegistry.current
+    val focus = tvFocus(
+        key = key,
+        onClick = { if (isCurrent) TvFocusEngine.focusContent(registry) else registry.requestFocus(key) },
+        shape = RoundedCornerShape(TvDimens.cardRadius),
+        zone = RAIL_ZONE, showFocusRing = false, scaleOnFocus = false,
+    )
+    LaunchedEffect(focus.focused) {
+        if (focus.focused && !isCurrent) onSelect(tab.route)
+    }
     val background by animateColorAsState(railBackground(focus.focused, isCurrent), tween(105), label = "railBackground")
     // Switch foreground polarity against the actual animated background, not the target focus state.
     val bright = background.compositeOver(Color(0xFF0E0E12)).luminance() > 0.18f

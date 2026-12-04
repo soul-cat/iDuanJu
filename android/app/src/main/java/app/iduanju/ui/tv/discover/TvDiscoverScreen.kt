@@ -115,13 +115,13 @@ private fun RankPanel(vm: TvDiscoverState, sources: List<TvSource>, open: (Strin
         DiscoverChipLine("子榜", "discover:boards", board?.let { discoverBoardKey(it.id) },
             boards.map { b -> Triple(discoverBoardKey(b.id), b.name) { vm.sourceId = source.id; vm.boardId = b.id } })
         when {
-            boardResult == null && vm.boardId != actorBoard.id -> Text("加载榜单中…", color = IdjThemeColors.secondary)
+            boardResult == null && vm.boardId != actorBoard.id -> DiscoverPodiumSkeleton()
             isActor ->
                 TvActorRankPanel(source.takeIf { it.supportsActorRank }, "discover:actors")
             boardResult?.isFailure == true -> TvEmptyState(title = "无法加载子榜", message = "检查网络或更换片源后再试",
                 action = Triple("重试", "discover:boards:retry", { boardsRetry++ }))
             board == null -> TvEmptyState(title = "这个片源没有剧集榜单", message = "请选择其他片源")
-            !current || vm.rankLoading && vm.rankItems.isEmpty() -> Text("加载中…", color = IdjThemeColors.secondary, fontSize = TvDimens.textMeta)
+            !current || vm.rankLoading && vm.rankItems.isEmpty() -> DiscoverPodiumSkeleton()
             vm.rankError != null && vm.rankItems.isEmpty() -> TvEmptyState(title = "无法加载榜单", message = vm.rankError, action = Triple("重试", "discover:rank:retry", { retry++ }))
             else -> Column(reveal.fillMaxWidth()) {
                 DiscoverRankList(vm.rankItems, open)

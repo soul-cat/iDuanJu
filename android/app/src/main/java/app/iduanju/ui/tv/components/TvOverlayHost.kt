@@ -21,6 +21,8 @@ class TvOverlaySpec(
     val autofocusKey: String? = null,
     /** Draw directly over live video instead of recording a full-window transition layer. */
     val animateTransitions: Boolean = true,
+    val returnFocusKey: String? = null,
+    val managesOwnFocus: Boolean = false,
     val content: @androidx.compose.runtime.Composable () -> Unit,
 )
 
@@ -56,6 +58,15 @@ class TvOverlayHost(private val registry: TvFocusRegistry) {
     internal var lastClosed: TvOverlay? by mutableStateOf(null)
         private set
 
+    internal var pendingFocusRestore: TvOverlay? by mutableStateOf(null)
+        private set
+
+    internal fun restorePendingFocus(layer: TvOverlay) {
+        if (pendingFocusRestore !== layer) return
+        pendingFocusRestore = null
+        restoreFocus(layer)
+    }
+
     internal fun clearClosed(layer: TvOverlay) {
         if (lastClosed === layer) lastClosed = null
     }
@@ -64,9 +75,10 @@ class TvOverlayHost(private val registry: TvFocusRegistry) {
     val isShowing: Boolean get() = stack.isNotEmpty()
 
     fun open(spec: TvOverlaySpec): TvOverlay {
-        val layer = TvOverlay(spec, TvFocusScope(), registry.currentKey)
+        val layer = TvOverlay(spec, TvFocusScope(), spec.returnFocusKey ?: registry.currentKey)
         pageMemoryZones = registry.zoneMemory
         lastClosed = null
+        pendingFocusRestore = null
         stack.add(layer)
         registry.activeScope = layer.scope
         registry.zoneMemory = LinkedHashMap()
@@ -82,7 +94,12 @@ class TvOverlayHost(private val registry: TvFocusRegistry) {
         } else {
             registry.activeScope = stack.last().scope
         }
-        if (registry.activeScope != null && !registry.requestFocus(layer.returnKey)) {
+        if (layer.spec.returnFocusKey != null) pendingFocusRestore = layer else restoreFocus(layer)
+    }
+
+    private fun restoreFocus(layer: TvOverlay) {
+        val restored = registry.activeScope != null && registry.requestFocus(layer.returnKey)
+        if (registry.activeScope != null && !restored) {
             registry.liveNodes().firstOrNull()?.let { registry.requestFocus(it.key) }
         }
     }

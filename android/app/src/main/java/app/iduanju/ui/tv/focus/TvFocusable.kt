@@ -12,7 +12,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -68,7 +67,21 @@ fun tvFocus(
     val latestOnClick by rememberUpdatedState(onClick)
     val latestEnabled by rememberUpdatedState(enabled)
     val latestOnFocused by rememberUpdatedState(onFocused)
-    var isFocused by remember(key) { mutableStateOf(false) }
+    val focusState = remember(key) { mutableStateOf(false) }
+    val focusObserver = remember(registry, node) {
+        Modifier.onFocusChanged { state ->
+            val focused = state.isFocused
+            if (focusState.value != focused) {
+                focusState.value = focused
+                if (focused) {
+                    registry.noteFocused(key)
+                    latestOnFocused?.invoke()
+                } else {
+                    registry.noteFocusLost(key, node)
+                }
+            }
+        }
+    }
     DisposableEffect(key, scope, catchAll, nav) {
         node.scope = scope
         node.catchAll = catchAll
@@ -77,6 +90,7 @@ fun tvFocus(
         registry.register(node)
         onDispose { registry.unregister(key, node) }
     }
+    val isFocused by focusState
     val legacy = android.os.Build.VERSION.SDK_INT <= android.os.Build.VERSION_CODES.M
     val scale = if (legacy || !scaleOnFocus) 1f else animateFloatAsState(if (isFocused) TvDimens.FOCUS_SCALE else 1f, tween(105), label = "tvFocusScale").value
     val ringAlpha = if (!showFocusRing) 0f else if (legacy) {
@@ -90,23 +104,14 @@ fun tvFocus(
             node.bounds = coords.boundsInRoot()
             node.clipId = clipId
         }
+        .focusRequester(requester)
+        .then(focusObserver)
+        .focusable(enabled = enabled || retainFocusWhenDisabled)
         .graphicsLayer { scaleX = scale; scaleY = scale }
         .then(ring)
-        .focusRequester(requester)
-        .onFocusChanged { state ->
-            if (state.isFocused) {
-                isFocused = true
-                registry.noteFocused(key)
-                latestOnFocused?.invoke()
-            } else if (isFocused) {
-                isFocused = false
-                registry.noteFocusLost(key, node)
-            }
-        }
-        .focusable(enabled = enabled || retainFocusWhenDisabled)
         .semantics(mergeDescendants = true) {
             if (!enabled) disabled()
             onClick { if (latestEnabled) { latestOnClick(); true } else false }
         }
-    return TvFocusState(focusModifier, rememberUpdatedState(isFocused), requester)
+    return TvFocusState(focusModifier, focusState, requester)
 }

@@ -72,13 +72,24 @@ class TvKeyDispatcher(
     private val overlayKeys: () -> ((KeyEvent) -> Boolean)?,
     private val focusContent: () -> Boolean,
 ) {
-    /** 预览阶段处理按键；返回 true 表示已消费。非 KeyDown 的事件只要认识就一并吞掉，避免系统二次触发。 */
+    private val consumedPresses = mutableSetOf<Pair<Int, Int>>()
+
+    /** 只吞掉已处理的按键释放，让子控件完整收到其余按键。 */
     fun preview(event: KeyEvent, onBack: () -> Unit): Boolean {
         val key = TvKeys.from(event) ?: return false
+        val native = event.nativeKeyEvent
+        val press = native.deviceId to native.keyCode
+        if (!TvKeys.isKeyDown(event)) return consumedPresses.remove(press)
+        if (native.repeatCount == 0) consumedPresses.remove(press)
+        // 长按不能在打开弹层后又激活弹层内的选项。
+        if (native.repeatCount > 0 && (key == TvKey.Ok || key == TvKey.Back)) return press in consumedPresses
         if (hooks.isTextInputActive && (key is TvKey.Move || key == TvKey.Ok)) return false
-        if (!TvKeys.isKeyDown(event)) return true
-        // One press must not open a sheet and then activate an item as focus moves into it.
-        if (event.nativeKeyEvent.repeatCount > 0 && (key == TvKey.Ok || key == TvKey.Back)) return true
+        val handled = dispatchDown(event, key, onBack)
+        if (handled) consumedPresses.add(press)
+        return handled
+    }
+
+    private fun dispatchDown(event: KeyEvent, key: TvKey, onBack: () -> Unit): Boolean {
         if (overlayKeys()?.invoke(event) == true) return true
         if (hooks.pageKeys?.invoke(event) == true) return true
         return when (key) {
@@ -99,7 +110,8 @@ class TvKeyDispatcher(
     }
 
     private fun activate(): Boolean {
-        registry.current?.takeIf { it.scope === registry.activeScope }?.onClick?.invoke()
+        val click = registry.current?.takeIf { it.scope === registry.activeScope }?.onClick ?: return false
+        click()
         return true
     }
 }

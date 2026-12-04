@@ -47,7 +47,7 @@ fun TvHomeScreen(state: TvHomeState = viewModel(), feed: HomeFeedState = viewMod
     val host = LocalTvOverlayHost.current
     val windowInfo = LocalWindowInfo.current
     val registry = LocalTvRegistry.current
-    HomeBoardLoaders(feed, context)
+    val isContentLoading = HomeBoardLoaders(feed, context)
     val picks = context.boards.firstOrNull()?.let { BoardCache.items[it.id]?.take(HERO_PICKS) }.orEmpty()
     val sourceKey = context.selectedSourceKey?.let(::homeTabKey)
     TvPage(routeKey = TvRoutes.HOME, initialFocus = {
@@ -55,13 +55,13 @@ fun TvHomeScreen(state: TvHomeState = viewModel(), feed: HomeFeedState = viewMod
     }) {
         TvPageKeys { event -> !host.isShowing && handleHeroKey(event, state, registry, picks.size) }
         HeroAutoplay(state, registry, picks.size, isPaused = host.isShowing || !windowInfo.isWindowFocused, contentKey = context.page?.key to context.boards.firstOrNull()?.id)
-        TvPageShell { HomeBody(context, state, picks) }
+        TvPageShell { HomeBody(context, state, picks, isContentLoading) }
     }
 }
 
 /** 页面主体：顶栏、子榜、Hero、继续观看、货架；无片源时为空状态。 */
 @Composable
-private fun HomeBody(context: TvHomeContext, state: TvHomeState, picks: List<HGSeries>) {
+private fun HomeBody(context: TvHomeContext, state: TvHomeState, picks: List<HGSeries>, isContentLoading: Boolean) {
     val navigate = LocalTvNavigate.current
     val page = context.page ?: return HomeEmptyState(onInstall = { navigate(TvRoutes.SOURCES) })
     val sourceKey = homeTabKey(context.selectedSourceKey ?: page.key)
@@ -90,6 +90,8 @@ private fun HomeBody(context: TvHomeContext, state: TvHomeState, picks: List<HGS
         val board = context.boards.first()
         TvHomeHero(picks, state.heroIndex, state.heroMotion, page.key to board.id, board.title, navUp,
             onOpen = { navigate(Routes.detail(it)) }, onPlay = { sid, ep -> navigate(Routes.player(sid, ep)) })
+    } else if (isContentLoading) {
+        HomeHeroSkeleton()
     }
     ContinueShelf(shelfScroll("continue"))
     BoardShelves(page, context.boards)

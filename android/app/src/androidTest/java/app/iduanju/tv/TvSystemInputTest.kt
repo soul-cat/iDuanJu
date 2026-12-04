@@ -20,15 +20,16 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** 电视端文字入口统一使用系统输入法，不提供遥控器逐字选择的自绘键盘。 */
+/** 验证自绘搜索键盘与中文系统输入共用查询内容。 */
 @RunWith(AndroidJUnit4::class)
 class TvSystemInputTest {
     @get:Rule val ui = createAndroidComposeRule<TvActivity>()
 
     @Test
-    fun searchUsesSystemInputWithoutCustomKeyboard() {
+    fun searchKeepsSystemInputAlongsideCustomKeyboard() {
         enterSearch()
-        ui.onNodeWithTag("search:keyboard").assertDoesNotExist()
+        ui.onNodeWithTag("search:keyboard").assertExists()
+        ui.press(Key.DirectionUp)
         assertEquals("search:field", ui.focusedTag())
         ui.press(Key.DirectionCenter)
         val field = ui.onNodeWithTag("search:field").assert(hasSetTextAction())
@@ -46,11 +47,43 @@ class TvSystemInputTest {
         assertEquals(SEARCH_QUERY, ui.textOf("search:field"))
     }
 
+    @Test
+    fun remoteEditsQueryWithoutMovingKeyboardFocus() {
+        enterSearch()
+        ui.press(Key.DirectionCenter)
+        assertEquals("A", ui.textOf("search:field"))
+        assertEquals("search:key:A", ui.focusedTag())
+        ui.press(Key.DirectionRight)
+        assertEquals("search:key:B", ui.focusedTag())
+        ui.press(Key.DirectionCenter)
+        assertEquals("AB", ui.textOf("search:field"))
+        ui.pressUntil(Key.DirectionDown, "键盘清空键") { it == "search:key:clear" }
+        ui.press(Key.DirectionRight)
+        assertEquals("search:key:backspace", ui.focusedTag())
+        ui.press(Key.DirectionCenter)
+        assertEquals("A", ui.textOf("search:field"))
+        ui.press(Key.DirectionLeft)
+        ui.press(Key.DirectionCenter)
+        assertEquals("搜索短剧 / 演员", ui.textOf("search:field"))
+        assertEquals("search:key:clear", ui.focusedTag())
+    }
+
+    @Test
+    fun movingUpKeepsCurrentKeyboardColumn() {
+        enterSearch()
+        ui.press(Key.DirectionDown)
+        assertEquals("search:key:G", ui.focusedTag())
+        ui.press(Key.DirectionRight)
+        assertEquals("search:key:H", ui.focusedTag())
+        ui.press(Key.DirectionUp)
+        assertEquals("search:key:B", ui.focusedTag())
+    }
+
     private fun enterSearch() {
         ui.pressUntil(Key.DirectionLeft, "进入侧栏") { it.startsWith("rail:") }
         ui.pressUntil(Key.DirectionUp, "侧栏搜索") { it == "rail:search" }
         ui.press(Key.DirectionCenter)
-        ui.waitUntil(INPUT_TIMEOUT_MS) { ui.focusedTag() == "search:field" }
+        ui.waitUntil(INPUT_TIMEOUT_MS) { ui.focusedTag() == "search:key:A" }
     }
 
     private companion object {

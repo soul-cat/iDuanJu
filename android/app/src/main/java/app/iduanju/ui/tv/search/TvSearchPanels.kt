@@ -35,6 +35,7 @@ import app.iduanju.ui.tv.components.TvChip
 import app.iduanju.ui.tv.components.TvEmptyState
 import app.iduanju.ui.tv.components.TvEllipsis
 import app.iduanju.ui.tv.components.TvPosterCard
+import app.iduanju.ui.tv.components.TvPosterSkeletonRow
 import app.iduanju.ui.tv.components.TvRankBadge
 import app.iduanju.ui.tv.components.TvSectionTitle
 import app.iduanju.ui.tv.discover.heatLabel
@@ -184,7 +185,7 @@ fun SearchResults(vm: TvSearchState, sources: List<app.iduanju.ui.tv.source.TvSo
         TvEllipsis("当前片源：$sourceLabel", IdjThemeColors.secondary, TvDimens.textMeta, modifier = Modifier.weight(1f, fill = false))
     }
     if (!vm.isCurrent(sources) || (vm.loading && vm.items.isEmpty())) {
-        Text("搜索中…", color = IdjThemeColors.secondary, fontSize = TvDimens.textMeta)
+        TvPosterSkeletonRow(Modifier.padding(top = TvDimens.spaceMd), maxColumns = RESULT_COLUMNS)
         return
     }
     val items = vm.items

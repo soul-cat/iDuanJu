@@ -38,7 +38,6 @@ import app.iduanju.ui.player.PlayerSession
 import app.iduanju.ui.tv.TvRoutes
 import app.iduanju.ui.tv.components.LocalTvOverlayHost
 import app.iduanju.ui.tv.components.TvOverlayHost
-import app.iduanju.ui.tv.components.TvTransientLayer
 import app.iduanju.ui.tv.components.TvButton
 import app.iduanju.ui.tv.components.TvButtonTone
 import app.iduanju.ui.tv.theme.TvDimens
@@ -108,8 +107,8 @@ private fun TvPlayerStage(seriesId: String, startEp: Int, session: PlayerSession
                 if (!keys.isChromeVisible) {
                     Box(Modifier.size(1.dp).focusRequester(stageFocus).focusTarget())
                 }
-                TvTransientLayer(keys.isChromeVisible, enterMs = 100, exitMs = 150, modifier = Modifier.fillMaxSize()) {
-                    TvPlayerChrome(session, handlers, danmakuEnabled = danmaku)
+                if (keys.isChromeVisible) {
+                    TvPlayerChrome(session, handlers, danmakuEnabled = danmaku, hasOverlay = host.isShowing)
                 }
                 // Restart focus recovery when the seek target enters or leaves the chrome, not on each clock tick.
                 val canSeek = session.clock.dur > 0L

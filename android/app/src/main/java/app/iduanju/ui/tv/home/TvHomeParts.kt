@@ -10,6 +10,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -20,6 +24,7 @@ import app.iduanju.plugin.PluginStore
 import app.iduanju.ui.home.BoardCache
 import app.iduanju.ui.home.HomeCacheRevision
 import app.iduanju.ui.home.HomeFeedState
+import app.iduanju.ui.home.PluginEditorialCache
 import app.iduanju.ui.theme.IdjThemeColors
 import app.iduanju.ui.tv.TvKey
 import app.iduanju.ui.tv.components.TvButton
@@ -41,11 +46,26 @@ private const val BOARD_ZONE = "home:boards"
 
 /** 榜单首页数据：插件走 BoardCache（手机端共用），夹具片源拉榜单后种进同一个缓存。 */
 @Composable
-internal fun HomeBoardLoaders(feed: HomeFeedState, context: TvHomeContext) {
-    val page = context.page ?: return
-    // 修订号参与 key：同步重建了首页缓存（含插件分类）后电视端也要重新拉榜与引导，否则货架一直是空的。
-    LaunchedEffect(page.key, HomeCacheRevision.value) { (page.ref?.target as? PluginStore.Installed)?.let { feed.bootstrap(it, force = false) } }
-    LaunchedEffect(page.key, context.boards, HomeCacheRevision.value) { context.boards.forEach { loadBoard(feed, page, it) } }
+internal fun HomeBoardLoaders(feed: HomeFeedState, context: TvHomeContext): Boolean {
+    val page = context.page ?: return false
+    val revision = HomeCacheRevision.value
+    val plugin = page.ref?.target as? PluginStore.Installed
+    val firstBoard = context.boards.firstOrNull()
+    var bootstrapComplete by remember(page.key, revision) { mutableStateOf(false) }
+    var firstBoardLoadReturned by remember(page.key, context.boards, revision) { mutableStateOf(false) }
+    LaunchedEffect(page.key, revision) {
+        if (plugin != null) feed.bootstrap(plugin, force = false)
+        bootstrapComplete = true
+    }
+    LaunchedEffect(page.key, context.boards, revision) {
+        context.boards.forEachIndexed { index, board ->
+            loadBoard(feed, page, board)
+            if (index == 0) firstBoardLoadReturned = true
+        }
+    }
+    if (firstBoard == null) return plugin != null && !bootstrapComplete && !PluginEditorialCache.categories.containsKey(plugin.id)
+    if (BoardCache.items.containsKey(firstBoard.id) || BoardCache.failed.containsKey(firstBoard.id)) return false
+    return firstBoard.spec != null || (firstBoard.fixtureId != null && !firstBoardLoadReturned)
 }
 
 private suspend fun loadBoard(feed: HomeFeedState, page: TvHomePage, board: TvHomeBoard) {

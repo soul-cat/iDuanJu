@@ -27,6 +27,7 @@ import app.iduanju.ui.tv.components.TvEmptyState
 import app.iduanju.ui.tv.components.TvIcon
 import app.iduanju.ui.tv.components.TvIconView
 import app.iduanju.ui.tv.components.TvPosterCard
+import app.iduanju.ui.tv.components.TvPosterSkeletonRow
 import app.iduanju.ui.tv.theme.TvDimens
 import app.iduanju.ui.tv.source.TvSource
 
@@ -43,7 +44,7 @@ fun DiscoverFilterPanel(state: TvDiscoverState, source: TvSource, onReset: () ->
     Column(verticalArrangement = Arrangement.spacedBy(TvDimens.spaceSm)) {
         FilterCard(state, source, onReset)
         if (!current || (state.filterLoading && state.filterItems.isEmpty())) {
-            Text("加载中…", color = IdjThemeColors.secondary, fontSize = TvDimens.textMeta)
+            TvPosterSkeletonRow(modifier = Modifier.padding(top = TvDimens.spaceLg), maxColumns = GRID_COLUMNS)
         } else {
             FilterGrid(state.filterItems, state.filterError, onOpen,
                 modifier = if (state.filterError != null && state.filterItems.isEmpty()) Modifier else reveal)
